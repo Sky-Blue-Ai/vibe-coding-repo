@@ -56,12 +56,18 @@ const officeObstacles = [
 const officeSeats = [...deskSeats, ...meetingSeats, benchSeat];
 
 // ── 接待 / 休闲等候区（入口南侧） ─────────────────────────────
-const receptionCounter = { x: 6.9, z: 1.55, width: 2.2, depth: .55 };
+// 台体南沿留在 z 1.475，避开座椅座面前沿（z 1.44），避免座面埋进实心台体。
+const receptionCounter = { x: 6.9, z: 1.75, width: 2.2, depth: .55 };
 const receptionSeats = [
   { id: 'reception-desk', x: 6.9, z: 1.2, facing: 1, label: '接待台座椅', height: .55, style: 'deskChair' },
   { id: 'reception-lounge-0', x: 8.4, z: 2.7, facing: 1, label: '休闲沙发椅', height: .55, style: 'armchair' },
   { id: 'reception-lounge-1', x: 9.8, z: 2.7, facing: 1, label: '休闲沙发椅', height: .55, style: 'armchair' },
 ];
+
+// 沙发椅的扶手外沿约 .82×.6，碰撞盒不能沿用办公椅的 .55×.55。
+const seatFootprint = seat => seat.style === 'armchair'
+  ? { x: seat.x, z: seat.z, width: .7, depth: .6 }
+  : { x: seat.x, z: seat.z, width: .55, depth: .55 };
 
 const receptionZone = {
   id: 'reception',
@@ -79,7 +85,7 @@ const receptionZone = {
   ],
   obstacles: [
     { ...receptionCounter },
-    ...receptionSeats.map(({ x, z }) => ({ x, z, width: .55, depth: .55 })),
+    ...receptionSeats.map(seatFootprint),
   ],
   seats: receptionSeats,
   furniture: [{ kind: 'counter', ...receptionCounter, height: 1.0 }],
@@ -88,13 +94,14 @@ const receptionZone = {
   map: { fill: '#efe3cf', stroke: '#c9b28d' },
   mapFurniture: [
     { ...receptionCounter, color: '#a87f5f' },
-    ...receptionSeats.map(({ x, z }) => ({ x, z, width: .55, depth: .55, color: '#8d6a4f' })),
+    ...receptionSeats.map(seat => ({ ...seatFootprint(seat), color: '#8d6a4f' })),
   ],
 };
 
 // ── 茶水间（会议室与走廊长椅之间） ───────────────────────────
 const pantryBar = { x: -2.15, z: 5.1, width: 2.3, depth: .5 };
-const pantryFridge = { x: -3.0, z: 3.0, width: .7, depth: .7 };
+// 南沿 z 2.8 贴住茶水间南墙（墙心 z 2.7、厚 .2），不再穿墙。
+const pantryFridge = { x: -3.0, z: 3.15, width: .7, depth: .7 };
 const pantrySeats = [
   { id: 'pantry-stool-0', x: -2.7, z: 4.5, facing: 1, label: '高脚凳', height: .75, style: 'stool' },
   { id: 'pantry-stool-1', x: -1.6, z: 4.5, facing: 1, label: '高脚凳', height: .75, style: 'stool' },
@@ -122,7 +129,8 @@ const pantryZone = {
     { kind: 'counter', ...pantryBar, height: 1.04 },
     { kind: 'fridge', ...pantryFridge, height: 1.78 },
   ],
-  labels: [{ text: '茶水间', x: -2.1, z: 3.25, width: 1.8, color: '#eef2e8' }],
+  // 地签移到冰箱东侧，留在冰箱占地（x -3.35..-2.65，z 2.8..3.5）之外。
+  labels: [{ text: '茶水间', x: -1.8, z: 3.75, width: 1.6, color: '#eef2e8' }],
   destination: destinations.pantry,
   map: { fill: '#dce6da', stroke: '#9db8a4' },
   mapFurniture: [

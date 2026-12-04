@@ -34,7 +34,11 @@ test('every seat can be reached from its approaches', () => {
   for (const [id, seat] of seatsById) {
     const approaches = seatApproaches(seat);
     assert.equal(approaches.length, 3, `${id} needs three approach points`);
-    assert.ok(approaches.some(([x, z]) => canWalk(x, z)), `${id} needs a walkable approach`);
+    const walkable = approaches.filter(([x, z]) => canWalk(x, z));
+    assert.ok(walkable.length > 0, `${id} needs a walkable approach`);
+    // 只判断 approach 可走还不够：A* 必须真的能从入口走到其中一条。
+    assert.ok(walkable.some(([x, z]) => findPath(destinations.entry.point, [x, z]).length > 0),
+      `${id} needs an approach reachable from the entry`);
   }
 });
 
@@ -50,14 +54,29 @@ test('A* reaches every destination from the entry', () => {
 test('the walkable grid covers every zone floor', () => {
   const bounds = floorBounds();
   assert.ok(grid.width > 0 && grid.height > 0);
+  const columnAt = x => Math.round((x - grid.originX) / grid.cell);
+  const rowAt = z => Math.round((z - grid.originZ) / grid.cell);
   for (const zone of zones) {
     for (const [x, z] of zone.floor) {
-      const column = Math.round((x - grid.originX) / grid.cell);
-      const row = Math.round((z - grid.originZ) / grid.cell);
-      assert.ok(column >= -1 && column <= grid.width, `${zone.id} x ${x} outside grid`);
-      assert.ok(row >= -1 && row <= grid.height, `${zone.id} z ${z} outside grid`);
+      const column = columnAt(x), row = rowAt(z);
+      // 严格使用半开区间，-1 或 width/height 都算越界。
+      assert.ok(column >= 0 && column < grid.width, `${zone.id} x ${x} outside grid`);
+      assert.ok(row >= 0 && row < grid.height, `${zone.id} z ${z} outside grid`);
       assert.ok(x >= bounds.minX && x <= bounds.maxX && z >= bounds.minZ && z <= bounds.maxZ);
     }
+  }
+  // 包围盒四角都要落进网格，并且能映射回最接近的格点（误差不超过半格）。
+  for (const [x, z] of [
+    [bounds.minX, bounds.minZ], [bounds.maxX, bounds.minZ],
+    [bounds.minX, bounds.maxZ], [bounds.maxX, bounds.maxZ],
+  ]) {
+    const column = columnAt(x), row = rowAt(z);
+    assert.ok(column >= 0 && column < grid.width, `corner x ${x} outside grid`);
+    assert.ok(row >= 0 && row < grid.height, `corner z ${z} outside grid`);
+    assert.ok(Math.abs(grid.originX + column * grid.cell - x) <= grid.cell / 2 + 1e-9,
+      `corner x ${x} does not map to a grid point`);
+    assert.ok(Math.abs(grid.originZ + row * grid.cell - z) <= grid.cell / 2 + 1e-9,
+      `corner z ${z} does not map to a grid point`);
   }
 });
 
