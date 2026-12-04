@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // C4 浏览器端到端检查（真实页面 + 真实 Colyseus）：
 //   1. 1F 状态栏楼层徽标 = 1F；光标悬停电梯显示「乘电梯去 2F」；
-//   2. 距离 > 2m 时电梯不切换；走近后乘电梯联机走 switch-scene，loading + ack；
+//   2. 距离 > 2m 时真实点击电梯不切换、提示「请走近一些」；走近后乘电梯
+//      联机走 switch-scene，loading + ack；
 //   3. A 到 2F 后与 1F 的 B 互不可见；B 点「2F」按钮上来后互见；
 //   4. 2F 灯开关只影响 2F 场景状态，1F 缓存不受影响；
 //   5. 2F 电梯下行回 1F；单机页点「2F」/电梯都走本地切换，无 loading。
@@ -262,6 +263,44 @@ async function hoverElevator(page, [x, z], look) {
   return { ...info, ...hover };
 }
 
+// 真实鼠标点击：CDP Input 生成可信的 pointerdown / pointerup，
+// 走 canvas 上完整的 aim() → activate() 路径（而不是调试入口）。
+async function clickElevator(page, [x, z]) {
+  const info = await aimElevator(page, [x, z]);
+  const { x: px, y: py } = info.point;
+  // 真实输入需要页面处于前台；后台标签页的 rAF 也会被节流。
+  await page.cdp.send('Page.bringToFront');
+  await page.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: px, y: py });
+  await sleep(80);
+  const hover = await page.evaluate(`(() => {
+    const hint = document.querySelector('#elevator-hint');
+    const canvas = document.querySelector('#scene > canvas');
+    return {
+      hintHidden: hint.hidden,
+      hint: hint.textContent,
+      canElevator: canvas.classList.contains('can-elevator'),
+      canSit: canvas.classList.contains('can-sit'),
+      aim: window.__f11aimAt(${px}, ${py}),
+    };
+  })()`);
+  await page.cdp.send('Input.dispatchMouseEvent', {
+    type: 'mousePressed', x: px, y: py, button: 'left', buttons: 1, clickCount: 1,
+  });
+  await page.cdp.send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased', x: px, y: py, button: 'left', buttons: 0, clickCount: 1,
+  });
+  await sleep(150);
+  const debug = await debugOf(page);
+  return {
+    center: info.center,
+    point: info.point,
+    hover,
+    sceneId: debug.sceneId,
+    switching: debug.sceneSwitching,
+    notice: debug.notice,
+  };
+}
+
 async function rideElevator(page) {
   return page.evaluate(`(() => {
     window.__f11rideElevator();
@@ -314,18 +353,22 @@ async function main() {
     assert(await floorBadge(a) === '1F', 'A should start on 1F');
     report.online.initial = { a: bothOffice[0], b: bothOffice[1], badge: await floorBadge(a) };
 
-    // 距离 > 2m：电梯拒绝并提示，场景不变。
-    await a.evaluate(`window.__f11teleport(7.9, 3.4)`);
-    await sleep(80);
-    const farRide = await rideElevator(a);
-    await sleep(300);
-    const farDebug = await debugOf(a);
-    const farStatus = await statusText(a);
-    assert(farDebug.sceneId === 'office', 'elevator must not switch from far away');
-    // notice 由 notify() 同步写入；#location 需要渲染循环下一帧才更新，
-    // 后台标签页的 rAF 可能被节流，因此以 debug.notice 为准。
-    assert(farDebug.notice.text.includes('电梯'), `far elevator should hint to walk closer, got ${JSON.stringify(farDebug.notice)}`);
-    report.elevator.far = { ride: farRide, status: farStatus, sceneId: farDebug.sceneId, notice: farDebug.notice };
+    // 距离 > 2m：在出生点把电梯投影成屏幕坐标后真实点击。
+    // aim() 应返回带 near:false 的电梯命中，pointerup 不再落到地面寻路，
+    // 而是提示「请走近一些」且不切换场景；远距悬停也不显示楼层提示。
+    const spawn = bothOffice[0].position;
+    const farClick = await clickElevator(a, spawn);
+    const farAim = farClick.hover.aim;
+    assert(farAim?.hit?.kind === 'interact' && farAim.hit.action === 'elevator',
+      `far elevator click must aim the elevator, got ${JSON.stringify(farAim)}`);
+    assert(farAim.hit.near === false, `far elevator hit must carry near:false, got ${JSON.stringify(farAim.hit)}`);
+    assert(farClick.hover.hintHidden === true, 'far elevator hover must not show the floor hint');
+    assert(farClick.hover.canElevator === false, 'far elevator hover must not show the elevator cursor');
+    assert(farClick.sceneId === 'office', `far elevator click must not switch, got ${farClick.sceneId}`);
+    assert(farClick.switching === false, 'far elevator click must not enter the switching state');
+    assert(farClick.notice.text === '电梯 · 请走近一些',
+      `far elevator click should hint to walk closer, got ${JSON.stringify(farClick.notice)}`);
+    report.elevator.far = { ...farClick, status: await statusText(a) };
 
     // 走近 1F 电梯：悬停提示「乘电梯去 2F」，射线命中 elevator。
     const oneF = await hoverElevator(a, [5.5, 4.35]);

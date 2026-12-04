@@ -55,7 +55,13 @@ test('2F spawn and every destination are walkable and reachable', () => {
 
 test('every 2F seat is reachable and seat ids do not collide with other floors', () => {
   const seats = seatsIn(floor2.zones);
-  assert.ok(seats.size >= 12, '2F should offer meeting, lounge, kitchen and window seating');
+  assert.equal(seats.size, 14, '2F should offer meeting, lounge, kitchen and window seating');
+  // 分区域固定数量：会议 6 / 休息区沙发椅 4 / 茶水间吧台凳 3 / 观景长椅 1。
+  const seatsInZone = id => floor2.zones.find(zone => zone.id === id).seats.length;
+  assert.equal(seatsInZone('office-2f-meeting'), 6);
+  assert.equal(seatsInZone('office-2f-lounge'), 4);
+  assert.equal(seatsInZone('office-2f-kitchen'), 3);
+  assert.equal(seatsInZone('office-2f-main'), 1);
 
   const otherSeats = new Set([
     ...seatsIn(scenes.office.zones).keys(),

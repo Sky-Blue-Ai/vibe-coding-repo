@@ -327,6 +327,9 @@ function start(renderer, name) {
     route = [];
     pendingSeat = null;
     awaitingSeat = null;
+    // seated 有意不在请求发出时清除：切换失败时玩家仍坐在原座位，服务端也还没
+    // 释放；由 ack 后的 loadScene / onSceneChange 统一重置，避免本地与权威状态
+    // 不一致（在请求窗口内站起来还会多出一次未确认的 stand）。
     marker.visible = false;
     markerUntil = 0;
     if (elevatorHint) elevatorHint.hidden = true;
@@ -848,8 +851,15 @@ function start(renderer, name) {
       sightRay.far = Math.max(0, sightDistance - .08);
       const blocked = crossesWall([position.x, position.z], [center.x, center.z])
         || Boolean(sightRay.intersectObjects(occluders, true)[0]);
+      const action = interaction.object.userData.interact;
       if (near && !blocked) {
-        interactionHit = { ...interaction, kind: 'interact', action: interaction.object.userData.interact };
+        interactionHit = { ...interaction, kind: 'interact', action, near: true };
+      } else if (!near && action === 'elevator') {
+        // 电梯是楼层切换入口，不是 interact 协议里的物件：远距也返回命中，
+        // 由 activate('elevator') → rideElevator() 统一做 2m 判断并提示
+        // 「请走近一些」，避免 pointerup 落到地面寻路走到电梯下方。
+        // 近距但被墙挡住时仍不返回命中（rideElevator 只查距离，放行会穿墙切换）。
+        interactionHit = { ...interaction, kind: 'interact', action, near: false };
       }
     }
     const seat = ray.intersectObjects(seatingTargets, true)[0];
@@ -886,8 +896,11 @@ function start(renderer, name) {
     if (!click) {
       if (event.pointerType === 'mouse' && !event.buttons) {
         const hit = aim(event);
-        canvas.classList.toggle('can-sit', Boolean(hit));
-        const elevator = hit?.kind === 'interact' && hit.action === 'elevator';
+        // 远距电梯命中只用于点击后提示「请走近一些」，悬停光标与楼层提示
+        // 仍只在 2m 内出现。
+        const reachable = Boolean(hit) && hit.near !== false;
+        canvas.classList.toggle('can-sit', reachable);
+        const elevator = reachable && hit.kind === 'interact' && hit.action === 'elevator';
         canvas.classList.toggle('can-elevator', elevator);
         if (elevatorHint) {
           elevatorHint.hidden = !elevator;
@@ -1125,7 +1138,7 @@ function start(renderer, name) {
     window.__f11aimAt = (x, y) => {
       const hit = aim({ clientX: x, clientY: y });
       const ground = ray.ray.intersectPlane(plane, worldPoint) ? [worldPoint.x, worldPoint.z] : null;
-      return { hit: hit ? { kind: hit.kind, action: hit.action, seats: hit.object.userData.seats?.map(seat => seat.id) } : null, ground };
+      return { hit: hit ? { kind: hit.kind, action: hit.action, near: hit.near ?? null, seats: hit.object.userData.seats?.map(seat => seat.id) } : null, ground };
     };
     window.__f11pointOf = id => {
       if (id === 'screen') return [-2.23, 2.63, -2.95];
