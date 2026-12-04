@@ -32,6 +32,10 @@ jobs:
       - name: Test f11-office
         working-directory: projects/f11-office
         run: npm test
+      # 纯 Node 的双客户端协议检查（自带 server/index.js，不需要 Chrome/dist）。
+      - name: Check multi-scene server flow
+        working-directory: projects/f11-office
+        run: node scripts/check-multi-scene.mjs --port 5213
       - name: Build f11-office Pages bundle
         working-directory: projects/f11-office
         run: npm run build:site

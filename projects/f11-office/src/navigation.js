@@ -1,4 +1,4 @@
-import { boundsOf, inside, scenes } from './layout.js';
+import { boundsOf, inside, sceneOrder, scenes } from './layout.js';
 
 const radius = .24;
 const cell = .25;
@@ -123,11 +123,13 @@ export function createNavigation(zoneList) {
   };
 }
 
+// 按 sceneOrder 为每个场景构建独立导航；新增场景只需登记 sceneOrder + scenes，
+// 不需要在这里再手写一行（C4 楼层/电梯的扩展点）。
+export const sceneNavigations = Object.fromEntries(
+  sceneOrder.map(id => [id, createNavigation(scenes[id].zones)]),
+);
+
 // 默认导出保持办公室行为：server/office-room.js 与既有测试继续使用。
-export const sceneNavigations = {
-  office: createNavigation(scenes.office.zones),
-  rooftop: createNavigation(scenes.rooftop.zones),
-};
 
 export const canWalk = sceneNavigations.office.canWalk;
 export const findPath = sceneNavigations.office.findPath;

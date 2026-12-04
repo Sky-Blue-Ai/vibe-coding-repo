@@ -7,9 +7,10 @@ import { buildZones } from './zones.js';
 import { buildRoof, roofShared } from './roof.js';
 import { disposeScene } from './dispose.js';
 import { connectOffice } from './multiplayer.js';
+import { localInputBlocked, sceneSwitchIntent } from './sceneTransition.js';
 import { cleanVisitorName, visitorNameLimit } from './visitor.js';
 import {
-  defaultInteractState, interactAction, interactObjects, interactionRadius, nextInteractState,
+  defaultInteractState, interactAction, interactObjectsFor, interactionRadius, nextInteractState,
 } from './interact.js';
 import {
   applyInteractState as applyInteractView, localInteractResponse, syncSceneInteractState,
@@ -28,10 +29,11 @@ const zoneJumps = [
   [document.querySelector('#go-reception'), destinations.reception],
   [document.querySelector('#go-pantry'), destinations.pantry],
 ];
-const sceneButtons = {
-  office: document.querySelector('#scene-office'),
-  rooftop: document.querySelector('#scene-rooftop'),
-};
+// 按钮仍由 index.html 提供静态标记（无 JS 时可见），引用按 sceneOrder 生成；
+// 新增场景只要在 index.html 补一个 id="scene-<id>" 的按钮，无需改这里。
+const sceneButtons = Object.fromEntries(
+  sceneOrder.map(id => [id, document.querySelector(`#scene-${id}`)]),
+);
 const sceneNotice = document.querySelector('#scene-notice');
 const mapTitle = document.querySelector('#map-title');
 const form = document.querySelector('#visitor-form');
@@ -144,10 +146,17 @@ function start(renderer, name) {
   let map = () => {};
   let avatar = null, trail = null, marker = null, destinationRing = null;
   let currentHour = 18, interiorGlowLevel = 1;
-  // 灯 / 投影幕的当前状态；联机时以服务端广播为准，单机时只影响本地。
-  let interactState = { ...defaultInteractState };
+  // 每个场景独立保存灯 / 投影幕状态：联机时以服务端该场景的状态为准，
+  // 单机时切换场景也不会把办公室的灯带到天台。interactState 指向当前场景。
+  const sceneInteractStates = Object.fromEntries(
+    sceneOrder.map(id => [id, { ...defaultInteractState }]),
+  );
+  let interactState = sceneInteractStates.office;
   let route = [], pendingSeat = null, seated = null, awaitingSeat = null;
   let markerUntil = 0, seatRequest = 0, noticeUntil = 0;
+  // 在线场景切换：等待服务端 ack 期间禁用按钮；失败保持原场景并提示。
+  let sceneSwitching = false, pendingSceneSwitch = null, sceneRequest = 0;
+  let sceneNoticeState = { text: '', until: 0 };
   // DEV 调试：最近一次 interact-result，供双客户端脚本断言限流 / 距离拒绝。
   let lastInteractResult = null;
   // DEV 调试：最近收到的 interact 广播，供脚本核对发起者 / 同场景播放。
@@ -240,21 +249,52 @@ function start(renderer, name) {
     for (const id of sceneOrder) {
       const button = sceneButtons[id];
       if (!button) continue;
-      button.disabled = online;
       const active = id === sceneId;
+      const loading = sceneSwitching && pendingSceneSwitch?.sceneId === id;
+      // 联机时按钮可用；等待服务端 ack 期间全部禁用，并给目标按钮标记 loading。
+      button.disabled = sceneSwitching;
       button.classList.toggle('is-on', active);
+      button.classList.toggle('is-loading', loading);
       button.setAttribute('aria-pressed', String(active));
+      button.setAttribute('aria-busy', String(loading));
     }
-    sceneNotice.hidden = !online;
-    if (online) sceneNotice.textContent = '联机中暂不支持切换场景';
+    const now = performance.now();
+    if (sceneSwitching) {
+      const target = pendingSceneSwitch?.sceneId;
+      sceneNotice.hidden = false;
+      sceneNotice.textContent = `正在切换到${scenes[target]?.label ?? '目标场景'}…`;
+    } else if (now < sceneNoticeState.until) {
+      sceneNotice.hidden = false;
+      sceneNotice.textContent = sceneNoticeState.text;
+    } else {
+      sceneNotice.hidden = true;
+    }
     for (const [button] of zoneJumps) {
       // 区域快捷入口是办公室的本地寻路，联机时也照常可用；
-      // 只有切到天台后（那里没有这些区域）才禁用。
-      if (button) button.disabled = sceneId !== 'office';
+      // 只有切到天台后（那里没有这些区域）或切换场景的 loading 期间才禁用，
+      // 避免在旧场景里走两步又被服务端快照重置。
+      if (button) button.disabled = sceneId !== 'office' || sceneSwitching;
     }
     if (mapTitle) mapTitle.textContent = sceneId === 'office' ? '楼层小地图' : '天台小地图';
     interactionHint.hidden = sceneId !== 'office';
-    interactionHint.textContent = online ? '物件互动已同步 · 同房间可见' : '物件互动仅本地';
+    interactionHint.textContent = online ? '物件互动已同步 · 同场景可见' : '物件互动仅本地';
+  }
+
+  function notifyScene(text, duration = 2600) {
+    sceneNoticeState = { text, until: performance.now() + duration };
+    updateSceneControls();
+    setTimeout(updateSceneControls, duration + 40);
+  }
+
+  function sceneErrorMessage(reason) {
+    switch (reason) {
+      case 'unknown-scene': return '切换失败 · 未知场景';
+      case 'same-scene': return '已经在该场景';
+      case 'too-frequent': return '切换太频繁 · 请稍后再试';
+      case 'scene-unwalkable': return '切换失败 · 目标场景出生点不可用';
+      case 'disconnected': return '连接已断开 · 已保留当前场景';
+      default: return '切换场景失败';
+    }
   }
 
   function loadScene(id) {
@@ -262,6 +302,9 @@ function start(renderer, name) {
     sceneId = id;
     sceneDef = scenes[id];
     nav = sceneNavigations[id];
+    // 切到目标场景自己的互动状态，而不是沿用办公室的灯 / 投影幕。
+    interactState = sceneInteractStates[id]
+      ?? (sceneInteractStates[id] = { ...defaultInteractState });
     if (world.children.length) {
       // 只释放上一个场景的世界对象；天空/灯光装置常驻，不随切换重建。
       // worldShared 是上一个场景的长期资源清单，缓存纹理/模块级材质会被跳过。
@@ -292,6 +335,8 @@ function start(renderer, name) {
       lighting.setCity(building.userData.city);
       // 无条件恢复灯 / 投影幕：单机切走再切回时本地视觉已随场景销毁，
       // 不能只在联机时恢复，也不能用 toggle 推断旧状态。
+      // 联机时这是有意顺序：先用本地缓存立即恢复，随后 multiplayer 的
+      // scene-changed -> sync 会用服务端快照覆盖，避免切换窗口内闪回默认状态。
       syncSceneInteractState(interactState, { lighting, features });
       interiorGlowLevel = interactState.lightsOn ? 1 : 0;
     } else {
@@ -430,9 +475,19 @@ function start(renderer, name) {
   }
 
   // 把灯 / 投影幕状态写到当前场景的视觉对象上；状态相同则不重复触发动画。
+  // state 属于 scene（默认当前场景）：非当前场景只更新缓存，不影响当前画面。
   // 纯逻辑与环境无关，见 interactView.js 的单测。
-  function applyInteractState(state) {
-    interactState = applyInteractView(interactState, state, { lighting, features });
+  function applyInteractState(state, scene = sceneId) {
+    if (!state) return;
+    const previous = sceneInteractStates[scene] ?? { ...defaultInteractState };
+    const merged = {
+      lightsOn: typeof state.lightsOn === 'boolean' ? state.lightsOn : previous.lightsOn,
+      screenLowered: typeof state.screenLowered === 'boolean' ? state.screenLowered : previous.screenLowered,
+    };
+    sceneInteractStates[scene] = merged;
+    if (scene !== sceneId) return;
+    interactState = applyInteractView(interactState, merged, { lighting, features });
+    sceneInteractStates[sceneId] = interactState;
   }
 
   function interactNotice(id) {
@@ -451,7 +506,10 @@ function start(renderer, name) {
   }
 
   function activate(id) {
-    const action = interactAction(id);
+    // 在线切换的 loading 窗口内不响应互动：服务端快照马上覆盖场景与状态，
+    // 本地乐观切换只会闪一下再被校正。
+    if (localInputBlocked({ switching: sceneSwitching })) return;
+    const action = interactAction(id, sceneId);
     if (!action) return;
     const online = Boolean(network?.online);
     const response = localInteractResponse(id, { online });
@@ -471,8 +529,12 @@ function start(renderer, name) {
   // 灯 / 投影幕应用服务端状态。
   function onRemoteInteract(message) {
     if (!message || typeof message !== 'object') return;
+    // 只处理当前场景的互动；跨场景的灯 / 咖啡机事件一律忽略。
+    const messageScene = message.sceneId ?? 'office';
+    if (messageScene !== sceneId) return;
     if (debug) {
       remoteInteracts.push({
+        sceneId: messageScene,
         objectId: message.objectId,
         event: message.event ?? '',
         state: message.state ?? null,
@@ -491,7 +553,7 @@ function start(renderer, name) {
       }
       return;
     }
-    if (message.state) applyInteractState(message.state);
+    if (message.state) applyInteractState(message.state, messageScene);
   }
   const direction = new THREE.Vector2();
   const forward = new THREE.Vector2();
@@ -508,17 +570,18 @@ function start(renderer, name) {
   const sightDirection = new THREE.Vector3();
 
   network = connectOffice(name, {
+    sceneId,
     onStatus(message) {
       if (roomStatus.textContent !== message) roomStatus.textContent = message;
       // 联机状态可能异步变化：随时刷新场景切换按钮的可用状态。
       updateSceneControls();
     },
     onJoin(player) {
-      // 若在重连期间已经切到天台，联机成功后先回到办公室，避免坐标错位。
-      if (sceneId !== 'office') {
-        loadScene('office');
-        avatar.setColor(ownColor);
-      }
+      sceneSwitching = false;
+      pendingSceneSwitch = null;
+      // 服务端按 join options / 回落决定场景；不要无条件把玩家拉回办公室。
+      const joinedScene = player.sceneId ?? 'office';
+      if (joinedScene !== sceneId && scenes[joinedScene]) loadScene(joinedScene);
       route = [];
       pendingSeat = seated = awaitingSeat = null;
       marker.visible = false;
@@ -533,11 +596,14 @@ function start(renderer, name) {
     onPeers(players) {
       const present = new Set();
       for (const [id, player] of players) {
+        // 双保险：服务端广播全部玩家，客户端只渲染与当前场景一致的 peers。
+        if ((player.sceneId ?? 'office') !== sceneId) continue;
         present.add(id);
         let peer = peers.get(id);
         if (!peer) {
           const color = visitorColor(player.number);
           const character = buildAvatar(world, { color, label: player.name });
+          // 跨场景切换后坐标不连续：新 peer 直接吸附到服务端位置，不做阻尼。
           character.root.position.set(player.x, 0, player.z);
           character.body.rotation.y = player.heading;
           peer = { character, color, seatId: '', player };
@@ -559,17 +625,51 @@ function start(renderer, name) {
       else noticeUntil = performance.now() + 2300;
     },
     onInteract: onRemoteInteract,
-    onInteractState(state) {
-      applyInteractState(state);
+    onInteractState(state, scene) {
+      applyInteractState(state, scene);
     },
     // 服务端拒绝时把乐观更新回滚到权威状态；距离外操作不会影响其他玩家。
     onInteractResult(result) {
       if (!result || result.accepted !== false) return;
+      // 切换场景后旧场景的拒绝结果不再影响当前画面。
+      if (result.sceneId && result.sceneId !== sceneId) return;
       lastInteractResult = { ...result };
-      if (result.state) applyInteractState(result.state);
+      if (result.state) applyInteractState(result.state, result.sceneId ?? sceneId);
       notify(result.reason === 'too-far' ? '互动未同步 · 距离过远'
         : result.reason === 'rate-limit' ? '互动未同步 · 操作太频繁'
           : '互动未同步 · 服务端拒绝');
+    },
+    // 服务端确认切换后重建场景；失败路径由 onSceneError 保持原场景。
+    // loadScene 会先应用本地缓存的灯 / 投影幕，随后 multiplayer 调用
+    // sync(joined.state) 用服务端快照覆盖——这个顺序是有意的。
+    onSceneChange(message) {
+      sceneSwitching = false;
+      pendingSceneSwitch = null;
+      if (message.sceneId && message.sceneId !== sceneId && scenes[message.sceneId]) {
+        loadScene(message.sceneId);
+      }
+      // loadScene 先把角色放到场景 spawn；这里改用服务端确认的出生点与朝向。
+      if (Number.isFinite(message.x) && Number.isFinite(message.z)) {
+        position.set(message.x, 0, message.z);
+        const heading = Number.isFinite(message.heading) ? message.heading : sceneDef.spawnYaw;
+        avatar.body.rotation.y = heading;
+        if (following) {
+          yaw = heading;
+          updateFollowCamera();
+        }
+      }
+      route = [];
+      pendingSeat = seated = awaitingSeat = null;
+      marker.visible = false;
+      pressed.clear();
+      updateRoute();
+      updateSceneControls();
+    },
+    onSceneError(message) {
+      if (pendingSceneSwitch && message.request !== null && message.request !== pendingSceneSwitch.request) return;
+      sceneSwitching = false;
+      pendingSceneSwitch = null;
+      notifyScene(sceneErrorMessage(message.reason));
     },
   });
 
@@ -603,6 +703,8 @@ function start(renderer, name) {
   }
 
   function goTo(point, seat = null) {
+    // 统一下层门控：区域快捷入口、地面点击、座位寻路都从这里进入。
+    if (localInputBlocked({ switching: sceneSwitching })) return false;
     if (seat && seated?.seat === seat) return true;
     const nextRoute = nav.findPath(seated?.approach ?? [position.x, position.z], point);
     if (!nextRoute.length) return false;
@@ -633,6 +735,7 @@ function start(renderer, name) {
   window.addEventListener('keydown', event => {
     if (event.target instanceof HTMLInputElement) return;
     if (!motionKeys.has(event.code) || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (localInputBlocked({ switching: sceneSwitching })) return;
     event.preventDefault();
     stand();
     pressed.add(event.code);
@@ -660,7 +763,7 @@ function start(renderer, name) {
       const root = interactRoot(interaction.object);
       const center = centerOf(root);
       // 距离用共享中心点（与服务端同一份数据）；视线遮挡仍用几何中心。
-      const spec = interactObjects[interaction.object.userData.interact];
+      const spec = interactObjectsFor(sceneId)[interaction.object.userData.interact];
       const [centerX, centerZ] = spec?.center ?? [center.x, center.z];
       const near = Math.hypot(position.x - centerX, position.z - centerZ) <= maxInteractDistance;
       eyePoint.set(position.x, 1.45, position.z);
@@ -682,6 +785,7 @@ function start(renderer, name) {
   }
 
   canvas.addEventListener('pointerdown', event => {
+    if (localInputBlocked({ switching: sceneSwitching })) return;
     if (click) {
       click = null;
       return;
@@ -692,6 +796,11 @@ function start(renderer, name) {
     }
   });
   canvas.addEventListener('pointermove', event => {
+    if (localInputBlocked({ switching: sceneSwitching })) {
+      click = null;
+      canvas.classList.remove('can-sit');
+      return;
+    }
     if (!click) {
       if (event.pointerType === 'mouse' && !event.buttons) canvas.classList.toggle('can-sit', Boolean(aim(event)));
       return;
@@ -706,6 +815,10 @@ function start(renderer, name) {
   });
   canvas.addEventListener('pointercancel', () => { click = null; });
   canvas.addEventListener('pointerup', event => {
+    if (localInputBlocked({ switching: sceneSwitching })) {
+      click = null;
+      return;
+    }
     if (!click || click.id !== event.pointerId) return;
     const dragged = click.dragged;
     click = null;
@@ -749,12 +862,37 @@ function start(renderer, name) {
   }
   for (const id of sceneOrder) {
     sceneButtons[id]?.addEventListener('click', () => {
-      if (network?.online) {
-        sceneNotice.hidden = false;
-        sceneNotice.textContent = '联机中暂不支持切换场景';
+      const intent = sceneSwitchIntent({
+        online: Boolean(network?.online),
+        currentSceneId: sceneId,
+        targetSceneId: id,
+        switching: sceneSwitching,
+      });
+      if (intent === 'busy' || intent === 'none') return;
+      if (intent === 'local') {
+        // 单机模式：保持原有的本地切换，不经过服务端。
+        loadScene(id);
         return;
       }
-      if (id !== sceneId) loadScene(id);
+      sceneSwitching = true;
+      pendingSceneSwitch = { sceneId: id, request: ++sceneRequest };
+      // 切换窗口内冻结本地运动 / 寻路：服务端 ack 会按目标场景出生点重置，
+      // 旧场景里的乐观移动只会被快照覆盖。
+      pressed.clear();
+      route = [];
+      pendingSeat = null;
+      awaitingSeat = null;
+      marker.visible = false;
+      markerUntil = 0;
+      updateRoute();
+      updateSceneControls();
+      if (!network.switchScene(id, pendingSceneSwitch.request)) {
+        // 连接状态刚变化：不要卡在 loading；离线时改为本地切换。
+        sceneSwitching = false;
+        pendingSceneSwitch = null;
+        if (network?.online) notifyScene('切换场景失败');
+        else loadScene(id);
+      }
     });
   }
   new ResizeObserver(resize).observe(viewport);
@@ -772,6 +910,8 @@ function start(renderer, name) {
 
   function walk(seconds) {
     if (!seconds) return;
+    // 双保险：切换窗口内即使还有残留按键 / 路线，也不再本地移动。
+    if (localInputBlocked({ switching: sceneSwitching })) return;
     const step = seconds * 3.6;
     if (pressed.size) {
       const x = Number(pressed.has('KeyD') || pressed.has('ArrowRight')) - Number(pressed.has('KeyA') || pressed.has('ArrowLeft'));
@@ -833,13 +973,22 @@ function start(renderer, name) {
       coffeeActive: features.coffee?.active ?? false,
       coffeeStarts: features.coffee?.starts ?? 0,
       waterActive: features.water?.active ?? false,
+      sceneId,
+      sceneSwitching,
+      position: [position.x, position.z],
       interact: { ...interactState },
+      interactStates: Object.fromEntries(
+        sceneOrder.map(id => [id, { ...sceneInteractStates[id] }]),
+      ),
+      peers: peers.size,
       lastInteractResult,
       remoteInteracts: [...remoteInteracts],
     });
     window.__f11setTime = setTime;
     // DEV-only：绕过鼠标射线直接触发互动，供双客户端脚本验证同步。
     window.__f11interact = id => { activate(id); return { ...interactState }; };
+    // DEV-only：直接走点击寻路的同一入口，供脚本验证切换窗口内的输入门控。
+    window.__f11goTo = (x, z) => goTo([x, z]);
     window.__f11world = () => {
       const geometries = new Set(), materials = new Set(), textures = new Set();
       world.traverse(object => {

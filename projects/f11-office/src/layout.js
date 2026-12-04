@@ -271,6 +271,22 @@ export const rooftopLayout = {
 // 场景清单：每个场景有各自的 zones / destinations / 小地图包围盒与出生点。
 // office 保持默认导出，server 端与既有测试无需改动。
 export const sceneOrder = ['office', 'rooftop'];
+
+// 场景白名单：join options / switch-scene / 协议字段都统一用它校验。
+export function isSceneId(value) {
+  return typeof value === 'string' && sceneOrder.includes(value);
+}
+
+// 按 sceneId 过滤玩家条目（Map / 条目数组都可用）。服务端仍然广播全部玩家，
+// 客户端与测试共用这一条规则决定「谁在当前场景可见」。
+export function scenePlayers(players, sceneId) {
+  const target = sceneId ?? 'office';
+  const visible = [];
+  for (const entry of players) {
+    if ((entry[1]?.sceneId ?? 'office') === target) visible.push(entry);
+  }
+  return visible;
+}
 export const scenes = {
   office: {
     id: 'office',

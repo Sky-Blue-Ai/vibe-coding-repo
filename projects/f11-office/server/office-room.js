@@ -1,113 +1,206 @@
-import { Room } from '@colyseus/core';
+import { ErrorCode, Room, ServerError } from '@colyseus/core';
 import { schema, t } from '@colyseus/schema';
-import { destinations, seatApproaches, seatsById } from '../src/layout.js';
-import { canWalk } from '../src/navigation.js';
-import { cleanVisitorName, visitorNameLimit } from '../src/visitor.js';
+import { isSceneId, scenes, sceneOrder } from '../src/layout.js';
 import {
   createInteractRateLimiter, nextInteractState, validateInteract,
 } from '../src/interact.js';
+import {
+  canWalkInScene, resolveSpawnFor, sceneStateDefaults, sceneSwitchCheck, seatKey, seatRequest,
+} from '../src/roomRules.js';
+import { cleanVisitorName, visitorNameLimit } from '../src/visitor.js';
+
+// 场景切换冷却：防止客户端高频刷协议；与客户端的按钮 loading 状态独立。
+const sceneSwitchCooldownMs = 800;
 
 const Player = schema({
   number: t.uint32(),
   name: t.string(),
+  // 玩家当前场景；坐标、座位、互动都以它为准。
+  sceneId: t.string(),
   x: t.float32(),
   z: t.float32(),
   heading: t.float32(),
   seatId: t.string(),
 });
-// lightsOn / screenLowered 是房间级权威状态：新玩家加入时随 schema 一起同步。
-// 咖啡机 / 饮水机是短时动画，不保留状态，只广播一次事件。
-const OfficeState = schema({
-  players: t.map(Player),
+
+// 每个场景一份互动状态（灯 / 投影幕）；房间级只保留玩家表。
+// 新玩家加入时会随 schema 快照拿到全部场景状态，客户端只读取自己所在场景。
+const SceneState = schema({
   lightsOn: t.boolean(),
   screenLowered: t.boolean(),
+});
+
+const OfficeState = schema({
+  players: t.map(Player),
+  sceneStates: t.map(SceneState),
 });
 
 export class OfficeRoom extends Room {
   state = new OfficeState();
   autoDispose = false;
+  // 24 人上限保持全局；出生位置按各自场景计算。
   maxClients = 24;
   nextNumber = 1;
+  // 键为 seatKey(sceneId, seatId)，避免跨场景同名座位串号。
   occupied = new Map();
+  // sessionId -> 坐下前的场景本地坐标，站起时放回原处。
   approaches = new Map();
+  // sessionId -> 最近一次「有效目标」切换尝试时间（成功与失败都计）。
+  sceneAttemptAt = new Map();
 
   onCreate() {
     // 灯默认打开、投影幕默认升起；房间常驻（autoDispose=false），刷新后仍是同一份状态。
-    this.state.lightsOn = true;
-    this.state.screenLowered = false;
+    for (const sceneId of sceneOrder) {
+      this.state.sceneStates.set(sceneId, new SceneState(sceneStateDefaults()));
+    }
     this.interactLimiter = createInteractRateLimiter();
 
     this.onMessage('pose', (client, pose) => {
       const player = this.state.players.get(client.sessionId);
       if (!player || player.seatId || !pose) return;
       const { x, z, heading } = pose;
-      if (![x, z, heading].every(Number.isFinite) || !canWalk(x, z)) return;
+      // 只接受玩家当前场景的可走坐标；办公室坐标不能用来穿过天台的栏杆。
+      if (![x, z, heading].every(Number.isFinite) || !canWalkInScene(player.sceneId, x, z)) return;
       player.assign({ x, z, heading: Math.atan2(Math.sin(heading), Math.cos(heading)) });
     });
+
     this.onMessage('sit', (client, data) => {
       const player = this.state.players.get(client.sessionId);
-      const seat = seatsById.get(data?.seatId);
-      if (!player || !seat || !Number.isSafeInteger(data.request)) return;
-      const available = !player.seatId && !this.occupied.has(seat.id);
-      const candidates = seatApproaches(seat).filter(point => canWalk(...point));
-      const approach = candidates.find(([x, z]) => Math.hypot(x - player.x, z - player.z) < .4);
-      const accepted = Boolean(available && approach);
-      if (accepted) {
-        this.occupied.set(seat.id, client.sessionId);
+      if (!player || !Number.isSafeInteger(data?.request)) return;
+      // 座位表 / approach / 距离都按玩家当前场景取，跨场景座位一律拒绝。
+      const result = seatRequest({
+        sceneId: player.sceneId, seatId: data?.seatId, player, occupied: this.occupied,
+      });
+      if (result.ok) {
+        this.occupied.set(result.key, client.sessionId);
         this.approaches.set(client.sessionId, [player.x, player.z]);
-        player.assign({ x: seat.x, z: seat.z, heading: seat.facing === 1 ? 0 : Math.PI, seatId: seat.id });
+        const { seat } = result;
+        player.assign({
+          x: seat.x, z: seat.z, heading: seat.facing === 1 ? 0 : Math.PI, seatId: seat.id,
+        });
       }
-      client.send('seat-result', { request: data.request, accepted });
+      client.send('seat-result', {
+        request: data.request,
+        accepted: result.ok,
+        reason: result.reason ?? '',
+        sceneId: player.sceneId,
+      });
     });
+
     this.onMessage('stand', client => this.releaseSeat(client.sessionId));
 
-    // 物件互动：服务端按自己保存的 pose 判定距离。pose 本身由客户端上报，
-// 这里只做数值与 canWalk 校验（没有速度 / 连续性校验），
-// 所以是「按服务端保存的 pose 校验」，不是完整的移动权威。
-    // 灯 / 投影幕写入房间状态并广播，咖啡机 / 饮水机只广播一次动画事件。
+    // 在线切换场景：校验白名单 / 冷却 / 目标出生点，释放旧座位后落到目标场景。
+    // 成功广播 scene-changed（发起者用它做 ack，其他人据此增删 peer）；
+    // 失败只回给发起者，客户端保持原场景。
+    this.onMessage('switch-scene', (client, message) => {
+      const player = this.state.players.get(client.sessionId);
+      if (!player) return;
+      const request = Number.isSafeInteger(message?.request) ? message.request : null;
+      const fail = reason => client.send('scene-changed', {
+        sessionId: client.sessionId, request, ok: false, reason, sceneId: player.sceneId,
+      });
+
+      const now = Date.now();
+      const check = sceneSwitchCheck({
+        targetSceneId: message?.sceneId,
+        currentSceneId: player.sceneId,
+        lastAttemptAt: this.sceneAttemptAt.get(client.sessionId),
+        now,
+        cooldownMs: sceneSwitchCooldownMs,
+      });
+      if (!check.ok) return fail(check.reason);
+
+      // 有效目标尝试先记账再 spawn：即使下面因出生点失败而拒绝，这次尝试也占
+      // 冷却，防止客户端用 scene-unwalkable 反复触发昂贵的候选扫描。
+      this.sceneAttemptAt.set(client.sessionId, check.attemptAt);
+      const resolved = resolveSpawnFor(
+        check.sceneId, [...this.state.players.values()], 'scene-unwalkable',
+      );
+      if (!resolved.ok) return fail(resolved.reason);
+      const [x, z] = resolved.spawn;
+
+      // 先释放当前场景座位，再更新 sceneId；避免 releaseSeat 用错场景键。
+      this.releaseSeat(client.sessionId);
+      const heading = scenes[check.sceneId].spawnYaw;
+      player.assign({
+        sceneId: check.sceneId, x, z, heading, seatId: '',
+      });
+      this.broadcast('scene-changed', {
+        sessionId: client.sessionId,
+        request,
+        ok: true,
+        sceneId: check.sceneId,
+        x,
+        z,
+        heading,
+      });
+    });
+
+    // 物件互动：服务端按自己保存的 pose 判定距离，并且只接受玩家当前场景的物件。
+    // 灯 / 投影幕写入该场景的状态并广播给同场景玩家；咖啡机 / 饮水机只广播一次动画事件。
     this.onMessage('interact', (client, message) => {
       const player = this.state.players.get(client.sessionId);
       if (!player) return;
+      const sceneId = player.sceneId;
       const objectId = message?.objectId;
       const action = message?.action;
-      const state = () => ({ lightsOn: this.state.lightsOn, screenLowered: this.state.screenLowered });
-      if (!this.interactLimiter.allow(client.sessionId)) {
-        client.send('interact-result', { objectId, action, accepted: false, reason: 'rate-limit', state: state() });
-        return;
-      }
-      const check = validateInteract({ objectId, action, x: player.x, z: player.z });
-      if (!check.ok) {
-        client.send('interact-result', { objectId, action, accepted: false, reason: check.reason, state: state() });
-        return;
-      }
+      const sceneState = this.state.sceneStates.get(sceneId);
+      const state = () => ({
+        lightsOn: sceneState?.lightsOn ?? true,
+        screenLowered: sceneState?.screenLowered ?? false,
+      });
+      const reject = reason => client.send('interact-result', {
+        sceneId, objectId, action, accepted: false, reason, state: state(),
+      });
+      if (!this.interactLimiter.allow(client.sessionId)) return reject('rate-limit');
+      const check = validateInteract({ sceneId, objectId, action, x: player.x, z: player.z });
+      if (!check.ok) return reject(check.reason);
       if (check.object.kind === 'state') {
         const next = nextInteractState(state(), objectId);
-        this.state.lightsOn = next.lightsOn;
-        this.state.screenLowered = next.screenLowered;
-        // 广播给包括发起者在内的所有人：发起者用这份权威状态校正乐观更新。
-        this.broadcast('interact', { objectId, action, state: state(), sessionId: client.sessionId });
+        sceneState?.assign({ lightsOn: next.lightsOn, screenLowered: next.screenLowered });
+        // 只推给同场景玩家：天台玩家不会看到办公室的灯 / 投影幕变化。
+        this.broadcastToScene(sceneId, 'interact', {
+          sceneId, objectId, action, state: state(), sessionId: client.sessionId,
+        });
       } else {
-        this.broadcast('interact', { objectId, action, event: 'start', sessionId: client.sessionId });
+        this.broadcastToScene(sceneId, 'interact', {
+          sceneId, objectId, action, event: 'start', sessionId: client.sessionId,
+        });
       }
     });
+  }
+
+  // 只广播给指定场景的在线玩家。服务端仍是权威，客户端也会按 sceneId 再过滤一次。
+  broadcastToScene(sceneId, type, message) {
+    for (const client of this.clients) {
+      if (this.state.players.get(client.sessionId)?.sceneId === sceneId) {
+        client.send(type, message);
+      }
+    }
   }
 
   onJoin(client, options) {
     const number = this.nextNumber++;
     const name = Array.from(cleanVisitorName(options?.name)).slice(0, visitorNameLimit).join('') || '访客 ' + number;
-    const [entryX, entryZ] = destinations.entry.point;
-    const spawns = Array.from({ length: 24 }, (_, i) => [entryX - i % 6 * .72, entryZ + Math.floor(i / 6) * .55]);
-    const players = [...this.state.players.values()];
-    const [x, z] = spawns.find(([x, z]) => canWalk(x, z) && players.every(player => Math.hypot(player.x - x, player.z - z) >= .54))
-      ?? destinations.entry.point;
-    this.state.players.set(client.sessionId, new Player({ number, name, x, z, heading: -2.35, seatId: '' }));
+    // join options 接受场景，非法值回落办公室；出生点按场景计算。
+    const sceneId = isSceneId(options?.sceneId) ? options.sceneId : 'office';
+    // 出生点必须可走且未被同场景玩家占用；候选耗尽时明确拒绝 join，
+    // 不能把玩家塞进墙里或别人身上。
+    const resolved = resolveSpawnFor(sceneId, [...this.state.players.values()]);
+    if (!resolved.ok) {
+      throw new ServerError(ErrorCode.APPLICATION_ERROR, `join-rejected:${resolved.reason}:${sceneId}`);
+    }
+    const [x, z] = resolved.spawn;
+    this.state.players.set(client.sessionId, new Player({
+      number, name, sceneId, x, z, heading: scenes[sceneId].spawnYaw, seatId: '',
+    }));
   }
 
   releaseSeat(id) {
     const player = this.state.players.get(id);
     if (!player?.seatId) return;
-    this.occupied.delete(player.seatId);
-    const [x, z] = this.approaches.get(id);
+    this.occupied.delete(seatKey(player.sceneId, player.seatId));
+    const [x, z] = this.approaches.get(id) ?? scenes[player.sceneId].spawn;
     this.approaches.delete(id);
     player.assign({ x, z, seatId: '' });
   }
@@ -116,5 +209,6 @@ export class OfficeRoom extends Room {
     this.releaseSeat(client.sessionId);
     this.state.players.delete(client.sessionId);
     this.interactLimiter?.reset(client.sessionId);
+    this.sceneAttemptAt.delete(client.sessionId);
   }
 }

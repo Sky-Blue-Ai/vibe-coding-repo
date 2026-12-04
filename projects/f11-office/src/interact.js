@@ -17,20 +17,32 @@ export const interactObjects = {
 };
 export const interactObjectOrder = Object.keys(interactObjects);
 
+// 互动按场景分组：坐标、距离、动作都只对玩家当前场景生效。
+// 天台目前没有可互动物件，保留空表，避免误用办公室坐标操作天台。
+export const interactObjectsByScene = {
+  office: interactObjects,
+  rooftop: {},
+};
+
+export function interactObjectsFor(sceneId = 'office') {
+  return interactObjectsByScene[sceneId] ?? {};
+}
+
 // 灯默认打开、投影幕默认升起，与服务端房间的初始状态一致。
 export const defaultInteractState = Object.freeze({ lightsOn: true, screenLowered: false });
 
-export function interactAction(objectId) {
-  return interactObjects[objectId]?.actions[0] ?? '';
+export function interactAction(objectId, sceneId = 'office') {
+  return interactObjectsFor(sceneId)[objectId]?.actions[0] ?? '';
 }
 
-// 服务端校验：白名单 → 动作 → 坐标 → 距离。
+// 服务端校验：场景白名单 → 物件白名单 → 动作 → 坐标 → 距离。
 // 返回 { ok, object } 或 { ok: false, reason }；reason 只用于调试与拒绝提示。
-export function validateInteract({ objectId, action, x, z, radius = interactionRadius } = {}) {
-  if (typeof objectId !== 'string' || !Object.hasOwn(interactObjects, objectId)) {
+export function validateInteract({ sceneId = 'office', objectId, action, x, z, radius = interactionRadius } = {}) {
+  const objects = interactObjectsFor(sceneId);
+  if (typeof objectId !== 'string' || !Object.hasOwn(objects, objectId)) {
     return { ok: false, reason: 'unknown-object' };
   }
-  const object = interactObjects[objectId];
+  const object = objects[objectId];
   if (!object.actions.includes(action)) return { ok: false, reason: 'invalid-action' };
   if (!Number.isFinite(x) || !Number.isFinite(z)) return { ok: false, reason: 'invalid-pose' };
   const [centerX, centerZ] = object.center;
