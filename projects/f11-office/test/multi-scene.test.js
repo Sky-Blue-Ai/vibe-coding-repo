@@ -16,7 +16,7 @@ import { sceneNavigations } from '../src/navigation.js';
 // 场景白名单、按场景出生、按场景座位仲裁、按场景互动状态。
 
 test('scene ids are validated against the whitelist', () => {
-  assert.deepEqual(sceneOrder, ['office', 'rooftop']);
+  assert.deepEqual(sceneOrder, ['office', 'office-2f', 'rooftop']);
   for (const id of sceneOrder) assert.equal(isSceneId(id), true);
   assert.equal(isSceneId('lobby'), false);
   assert.equal(isSceneId('toString'), false);

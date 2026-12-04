@@ -5,7 +5,10 @@
 //   3. 办公室的灯状态与互动广播不影响天台；
 //   4. A 在线切到天台：收到 scene-changed ack、位置落在天台出生点、B 立即能看到 A；
 //      A 原办公室座位被释放（由新加入的 C 坐下验证），A 可在天台坐下；
-//   5. 非法场景 / 重复场景 / 冷却期切换都有明确拒绝。
+//   5. 非法场景 / 重复场景 / 冷却期切换都有明确拒绝；
+//   6. C4：2F 客户端与 1F / 天台按楼层隔离，跨楼层 pose / sit 被拒；
+//      2F 座位可坐、2F 灯状态不影响 1F；办公室客户端用 switch-scene“乘电梯”
+//      上行到 2F（原座位释放）再下行回 1F。
 //
 // 用法：node scripts/check-multi-scene.mjs [--port 5213] [--report /tmp/c3.json]
 // 脚本自己启动 server/index.js（不需要 dist），结束时关闭；启动前先探测端口。
@@ -380,17 +383,141 @@ async function main() {
     report.switch.unknownScene = 'unknown-scene';
     report.switch.sameScene = 'same-scene';
 
-    // 最终可见性：办公室只剩 C，天台是 A + B。
-    assert(scenePlayers(c.state.players, 'office').length === 1, 'office should only contain C');
+    // ── 7. C4 二层：跨楼层隔离、电梯切换与 2F 座位 ─────────────
+    const clientD = new Client(serverUrl);
+    const d = await join(clientD, '楼层探针 D', 'office-2f');
+    rooms.push(d);
+    d.onMessage('scene-changed', () => {});
+    const sessionD = d.sessionId;
+    await waitForState(d, state => state.players.size >= 1);
+    const playerD = () => d.state.players.get(sessionD);
+
+    // 2F 出生 / 默认状态 / 可见性。
+    assert(playerD().sceneId === 'office-2f', 'D must join office-2f');
+    assert(canWalkInScene('office-2f', playerD().x, playerD().z), 'D spawn must be 2F-walkable');
+    const floor2State = d.state.sceneStates.get('office-2f');
+    assert(floor2State, 'office-2f sceneState must exist');
+    assert(floor2State.lightsOn === true && floor2State.screenLowered === false, '2F defaults');
+    const floor2Defaults = { lightsOn: floor2State.lightsOn, screenLowered: floor2State.screenLowered };
+    assert(scenePlayers(d.state.players, 'office-2f').length === 1, 'D sees only itself on 2F');
+    assert(
+      scenePlayers(d.state.players, 'office').every(([id]) => id !== sessionD),
+      'D must not appear in the 1F player list',
+    );
+    assert(scenePlayers(d.state.players, 'rooftop').length === 2, 'rooftop keeps A + B');
+
+    // 跨楼层 pose：先让 C 站起（坐姿本来就拒绝移动），再分别用对方楼层的点。
+    c.send('stand');
+    await waitForState(c, state => state.players.get(sessionC)?.seatId === '');
+    const floor2Only = findSceneOnlyPoint('office-2f', 'office');
+    const officeOnly2f = findSceneOnlyPoint('office', 'office-2f');
+    assert(floor2Only && officeOnly2f, 'need 1F/2F-exclusive points for the pose test');
+    const dBefore = { x: playerD().x, z: playerD().z };
+    d.send('pose', { x: officeOnly2f[0], z: officeOnly2f[1], heading: 0 });
+    await sleep(260);
+    assert(
+      Math.hypot(playerD().x - dBefore.x, playerD().z - dBefore.z) < .001,
+      '2F client pose with a 1F-only point must be rejected',
+    );
+    const cPlayer = () => c.state.players.get(sessionC);
+    const cBefore = { x: cPlayer().x, z: cPlayer().z };
+    c.send('pose', { x: floor2Only[0], z: floor2Only[1], heading: 0 });
+    await sleep(260);
+    assert(
+      Math.hypot(cPlayer().x - cBefore.x, cPlayer().z - cBefore.z) < .001,
+      '1F client pose with a 2F-only point must be rejected',
+    );
+
+    // 跨楼层座位：1F 玩家点 2F 座位、2F 玩家点 1F 座位都拒绝。
+    const crossC = nextMessage(c, 'seat-result', m => m.request === 401);
+    c.send('sit', { seatId: '2f-meeting-n-0', request: 401 });
+    assert((await crossC).message.accepted === false, '1F client must not sit on a 2F seat');
+    const crossD = nextMessage(d, 'seat-result', m => m.request === 402);
+    d.send('sit', { seatId: 'bench', request: 402 });
+    assert((await crossD).message.accepted === false, '2F client must not sit on a 1F seat');
+
+    // 同楼层座位：D 在 2F 坐下成功。
+    const floor2Seat = seatEntry('office-2f', '2f-meeting-n-0');
+    await moveTo(d, sessionD, floor2Seat.approach);
+    const dSit = nextMessage(d, 'seat-result', m => m.request === 403);
+    d.send('sit', { seatId: '2f-meeting-n-0', request: 403 });
+    assert((await dSit).message.accepted === true, 'D should sit on a 2F seat');
+    await waitForState(d, state => state.players.get(sessionD).seatId === '2f-meeting-n-0');
+
+    // 2F 灯状态按场景隔离：D 关 2F 灯，1F 与天台都不受影响。
+    d.send('stand');
+    await waitForState(d, state => state.players.get(sessionD).seatId === '');
+    await moveTo(d, sessionD, [-1.6, -1.4]);
+    const dLight = nextMessage(d, 'interact', m => m.objectId === 'lights');
+    d.send('interact', { objectId: 'lights', action: 'toggle' });
+    const dLightMsg = (await dLight).message;
+    assert(dLightMsg.sceneId === 'office-2f', '2F interact must carry sceneId office-2f');
+    assert(dLightMsg.state.lightsOn === false, '2F light should turn off');
+    await waitForState(d, state => state.sceneStates.get('office-2f').lightsOn === false);
+    assert(c.state.sceneStates.get('office').lightsOn === false, '2F toggle must not change the 1F state');
+    assert(a.state.sceneStates.get('rooftop').lightsOn === true, '2F toggle must not touch rooftop');
+
+    // C 先坐回 1F 长椅，再模拟电梯上行（switch-scene office -> office-2f）。
+    await moveTo(c, sessionC, seatEntry('office', 'bench').approach);
+    const cResit = nextMessage(c, 'seat-result', m => m.request === 404);
+    c.send('sit', { seatId: 'bench', request: 404 });
+    assert((await cResit).message.accepted === true, 'C should re-sit before leaving 1F');
+
+    const elevatorUp = nextMessage(c, 'scene-changed', m => m.sessionId === sessionC && m.request === 405);
+    c.send('switch-scene', { sceneId: 'office-2f', request: 405 });
+    const upAck = (await elevatorUp).message;
+    assert(upAck.ok === true && upAck.sceneId === 'office-2f', `elevator up failed: ${upAck.reason}`);
+    assert(canWalkInScene('office-2f', upAck.x, upAck.z), 'elevator-up spawn must be 2F-walkable');
+    await waitForState(c, state => state.players.get(sessionC)?.sceneId === 'office-2f');
+    assert(cPlayer().seatId === '', 'leaving 1F must release the bench seat');
+    await waitForState(d, state => scenePlayers(state.players, 'office-2f').length === 2);
+
+    // 原 1F 座位已释放：新客户端 E 加入办公室后可以坐下。
+    const clientE = new Client(serverUrl);
+    const e = await join(clientE, '楼层探针 E', 'office');
+    rooms.push(e);
+    e.onMessage('scene-changed', () => {});
+    const sessionE = e.sessionId;
+    await waitForState(e, state => state.players.size >= 1);
+    await moveTo(e, sessionE, seatEntry('office', 'bench').approach);
+    const eSit = nextMessage(e, 'seat-result', m => m.request === 406);
+    e.send('sit', { seatId: 'bench', request: 406 });
+    assert((await eSit).message.accepted === true, 'C bench must be free after the elevator ride');
+
+    // 冷却后电梯下行：C 回到 1F，2F 只剩 D。
+    await sleep(900);
+    const elevatorDown = nextMessage(c, 'scene-changed', m => m.sessionId === sessionC && m.request === 407);
+    c.send('switch-scene', { sceneId: 'office', request: 407 });
+    const downAck = (await elevatorDown).message;
+    assert(downAck.ok === true && downAck.sceneId === 'office', `elevator down failed: ${downAck.reason}`);
+    await waitForState(c, state => state.players.get(sessionC)?.sceneId === 'office');
+    await waitForState(d, state => scenePlayers(state.players, 'office-2f').length === 1);
+    await waitForState(c, state => scenePlayers(state.players, 'office').length === 2);
+
+    report.floor2 = {
+      spawn: [upAck.x, upAck.z],
+      sceneDefaults: floor2Defaults,
+      crossFloorPoseRejected: { floor2Only, officeOnly2f },
+      crossFloorSeatRejected: true,
+      sameFloorSeat: '2f-meeting-n-0',
+      lightsOnAfterToggle: d.state.sceneStates.get('office-2f').lightsOn,
+      elevatorUp: { sceneId: upAck.sceneId, seatReleased: cPlayer().seatId === '' },
+      elevatorDown: { sceneId: downAck.sceneId },
+    };
+
+    // 最终可见性：办公室 C + E，2F 只有 D，天台 A + B。
+    assert(scenePlayers(c.state.players, 'office').length === 2, 'office should contain C + E');
+    assert(scenePlayers(c.state.players, 'office-2f').length === 1, 'office-2f should only contain D');
     assert(scenePlayers(c.state.players, 'rooftop').length === 2, 'rooftop should contain A and B');
     report.visibility.final = {
       office: scenePlayers(c.state.players, 'office').length,
+      floor2: scenePlayers(c.state.players, 'office-2f').length,
       rooftop: scenePlayers(c.state.players, 'rooftop').length,
     };
 
     console.log(JSON.stringify(report, null, 2));
     if (reportPath) await writeFile(reportPath, JSON.stringify(report, null, 2));
-    console.error('\nOK: 多场景可见性、跨场景拒绝、座位/互动隔离、在线切换与冷却全部通过');
+    console.error('\nOK: 多场景可见性、跨场景拒绝、座位/互动隔离、在线切换与冷却、2F 楼层与电梯全部通过');
   } finally {
     for (const room of rooms) await room.leave().catch(() => {});
     server.child.kill('SIGKILL');

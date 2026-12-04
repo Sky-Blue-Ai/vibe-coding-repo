@@ -268,9 +268,185 @@ export const rooftopLayout = {
   stair: rooftopStair,
 };
 
+// ── 二层办公室（C4 楼层与电梯） ─────────────────────────────
+// 与 1F / 天台各自独立的坐标空间，通过电梯互通。数据仍然沿用 zone 契约：
+// 主区域负责外墙、电梯厅与共享大厅，会议室 / 休息区 / 茶水间是 interior
+// 子区域（只参与分区标签与碰撞墙，不重复检查外墙边距）。几何由 floor2.js 构建。
+const floorTwoFloor = [[-9, -5.2], [-8.2, -6], [8.2, -6], [9, -5.2], [9, 5.2], [8.2, 6], [-8.2, 6], [-9, 5.2]];
+const floorTwoMeetingFloor = [[-8.7, -.2], [-2.8, -.2], [-2.8, -5.5], [-8.7, -5.5]];
+const floorTwoLoungeFloor = [[.2, -.2], [7.6, -.2], [7.6, -5.5], [.2, -5.5]];
+const floorTwoKitchenFloor = [[-8.7, .4], [-2.8, .4], [-2.8, 5.4], [-8.7, 5.4]];
+
+export const floorTwoDestinations = {
+  // 出生点放在电梯厅南侧，面向大厅；给跟随相机留出完整后退距离。
+  entry: { point: [4.8, 3.2], label: '2F 电梯厅' },
+  meeting: { point: [-5.8, -1.2], label: '2F 会议室' },
+  lounge: { point: [3.9, -1.1], label: '2F 休息区' },
+  kitchen: { point: [-6, 3.6], label: '2F 茶水间' },
+  concourse: { point: [0, 2.6], label: '2F 共享大厅' },
+};
+
+// 电梯箱体与 1F 一样贴北墙；中心点只用于碰撞/摆放，交互距离由实际几何中心算。
+const floorTwoElevator = { x: 6.2, z: 5.55, width: 1.7, depth: .55 };
+const floorTwoBenchBody = { x: 0, z: -5.2, width: 2.6, depth: .55 };
+const floorTwoTable = { x: -5.8, z: -2.8, width: 3.2, depth: 1.1 };
+const floorTwoCoffeeTable = { x: 3.9, z: -2.4, width: 1.5, depth: .8 };
+const floorTwoCounter = { x: -6, z: 5.15, width: 3, depth: .55 };
+const floorTwoFridge = { x: -8.2, z: 4.9, width: .7, depth: .7 };
+const floorTwoCredenza = { x: -8.4, z: -2.8, width: .35, depth: 1.6 };
+const floorTwoPlanters = [[7.9, 2.2], [7.9, -4.6], [-1.2, 4.9]];
+
+const floorTwoMeetingSeats = [-7, -5.8, -4.6].flatMap((x, index) => [
+  { id: `2f-meeting-n-${index}`, x, z: -3.75, facing: 1, label: '会议室座椅', height: .55, style: 'deskChair' },
+  { id: `2f-meeting-s-${index}`, x, z: -1.85, facing: -1, label: '会议室座椅', height: .55, style: 'deskChair' },
+]);
+const floorTwoLoungeSeats = [
+  { id: '2f-lounge-n-0', x: 2.9, z: -3.5, facing: 1, label: '休息区沙发椅', height: .55, style: 'armchair' },
+  { id: '2f-lounge-n-1', x: 4.9, z: -3.5, facing: 1, label: '休息区沙发椅', height: .55, style: 'armchair' },
+  { id: '2f-lounge-s-0', x: 2.9, z: -1.3, facing: -1, label: '休息区沙发椅', height: .55, style: 'armchair' },
+  { id: '2f-lounge-s-1', x: 4.9, z: -1.3, facing: -1, label: '休息区沙发椅', height: .55, style: 'armchair' },
+];
+const floorTwoKitchenSeats = [-7, -6, -5].map((x, index) => ({
+  id: `2f-kitchen-${index}`, x, z: 4.3, facing: 1, label: '吧台高脚凳', height: .75, style: 'stool',
+}));
+const floorTwoBenchSeat = {
+  id: '2f-bench', x: floorTwoBenchBody.x, z: floorTwoBenchBody.z,
+  facing: -1, label: '观景长椅', height: .5, style: 'bench',
+};
+
+const seatFootprint2f = seat => seat.style === 'armchair'
+  ? { x: seat.x, z: seat.z, width: .7, depth: .6 }
+  : seat.style === 'bench'
+    ? { ...floorTwoBenchBody }
+    : { x: seat.x, z: seat.z, width: .55, depth: .55 };
+
+const floorTwoMeetingSeatsObstacles = floorTwoMeetingSeats.map(seatFootprint2f);
+const floorTwoLoungeSeatsObstacles = floorTwoLoungeSeats.map(seatFootprint2f);
+const floorTwoKitchenSeatsObstacles = floorTwoKitchenSeats.map(seatFootprint2f);
+
+const floorTwoMainZone = {
+  id: 'office-2f-main',
+  label: '2F 共享大厅',
+  build: 'floor2',
+  floor: floorTwoFloor,
+  boundary: 'exterior',
+  // 外墙与隔断由 floor2.js 视觉构建；碰撞边界由 boundary:exterior 保证。
+  walls: [],
+  areas: [
+    { id: '2f-entry', polygon: [[3.2, .4], [7.8, .4], [7.8, 5.2], [3.2, 5.2]], fill: null, label: floorTwoDestinations.entry.label },
+    { id: '2f-concourse', polygon: [[-.2, .4], [3.2, .4], [3.2, 5.2], [-.2, 5.2]], fill: null, label: floorTwoDestinations.concourse.label },
+  ],
+  obstacles: [
+    { ...floorTwoElevator },
+    { ...floorTwoBenchBody },
+    ...floorTwoPlanters.map(([x, z]) => ({ x, z, width: .7, depth: .7 })),
+  ],
+  seats: [floorTwoBenchSeat],
+  map: { fill: '#e9e3d5', stroke: '#b3a68f' },
+  mapFurniture: [
+    { ...floorTwoElevator, color: '#5f6b6d' },
+    { ...floorTwoBenchBody, color: '#a8794f' },
+    ...floorTwoPlanters.map(([x, z]) => ({ x, z, width: .7, depth: .7, color: '#456f47' })),
+  ],
+};
+
+const floorTwoMeetingZone = {
+  id: 'office-2f-meeting',
+  label: floorTwoDestinations.meeting.label,
+  build: 'floor2',
+  floor: floorTwoMeetingFloor,
+  boundary: 'interior',
+  // 北侧整面 + 东侧两段玻璃隔断，中间留 1.2m 门洞。
+  walls: [
+    [[-8.7, -.2], [-2.8, -.2]],
+    [[-2.8, -.2], [-2.8, -2.6]],
+    [[-2.8, -3.8], [-2.8, -5.5]],
+  ],
+  areas: [],
+  obstacles: [
+    { ...floorTwoTable },
+    { ...floorTwoCredenza },
+    ...floorTwoMeetingSeatsObstacles,
+  ],
+  seats: floorTwoMeetingSeats,
+  map: { fill: '#efe4cd', stroke: '#cdb994' },
+  mapFurniture: [
+    { ...floorTwoTable, color: '#b5885c' },
+    { ...floorTwoCredenza, color: '#8e7a5f' },
+    ...floorTwoMeetingSeatsObstacles.map(item => ({ ...item, color: '#8d9c98' })),
+  ],
+};
+
+const floorTwoLoungeZone = {
+  id: 'office-2f-lounge',
+  label: floorTwoDestinations.lounge.label,
+  build: 'floor2',
+  floor: floorTwoLoungeFloor,
+  boundary: 'interior',
+  walls: [],
+  areas: [],
+  obstacles: [
+    { ...floorTwoCoffeeTable },
+    ...floorTwoLoungeSeatsObstacles,
+  ],
+  seats: floorTwoLoungeSeats,
+  map: { fill: '#e8dfcb', stroke: '#c9b795' },
+  mapFurniture: [
+    { ...floorTwoCoffeeTable, color: '#8e7a5f' },
+    ...floorTwoLoungeSeatsObstacles.map(item => ({ ...item, color: '#8f7f6c' })),
+  ],
+};
+
+const floorTwoKitchenZone = {
+  id: 'office-2f-kitchen',
+  label: floorTwoDestinations.kitchen.label,
+  build: 'floor2',
+  floor: floorTwoKitchenFloor,
+  boundary: 'interior',
+  walls: [],
+  areas: [],
+  obstacles: [
+    { ...floorTwoCounter },
+    { ...floorTwoFridge },
+    ...floorTwoKitchenSeatsObstacles,
+  ],
+  seats: floorTwoKitchenSeats,
+  map: { fill: '#dfe7dd', stroke: '#aebfab' },
+  mapFurniture: [
+    { ...floorTwoCounter, color: '#9a8064' },
+    { ...floorTwoFridge, color: '#8a9692' },
+    ...floorTwoKitchenSeatsObstacles.map(item => ({ ...item, color: '#6f8580' })),
+  ],
+};
+
+const floorTwoZones = [floorTwoMainZone, floorTwoMeetingZone, floorTwoLoungeZone, floorTwoKitchenZone];
+
+// floor2.js 构建几何时读取的布局数据（座位 / 碰撞仍以 floorTwoZones 为准）。
+export const floorTwoLayout = {
+  floor: floorTwoFloor,
+  meetingFloor: floorTwoMeetingFloor,
+  loungeFloor: floorTwoLoungeFloor,
+  kitchenFloor: floorTwoKitchenFloor,
+  elevator: floorTwoElevator,
+  bench: floorTwoBenchBody,
+  table: floorTwoTable,
+  coffeeTable: floorTwoCoffeeTable,
+  counter: floorTwoCounter,
+  fridge: floorTwoFridge,
+  credenza: floorTwoCredenza,
+  planters: floorTwoPlanters,
+};
+
+// 电梯：1F 与 2F 各一部，目标场景直接对应另一层。天台不在电梯网络里，
+// 仍通过场景按钮进入；客户端点击电梯时复用 C3 的 switch-scene / loadScene。
+export const elevators = {
+  office: { target: 'office-2f', label: '2F' },
+  'office-2f': { target: 'office', label: '1F' },
+};
+
 // 场景清单：每个场景有各自的 zones / destinations / 小地图包围盒与出生点。
 // office 保持默认导出，server 端与既有测试无需改动。
-export const sceneOrder = ['office', 'rooftop'];
+export const sceneOrder = ['office', 'office-2f', 'rooftop'];
 
 // 场景白名单：join options / switch-scene / 协议字段都统一用它校验。
 export function isSceneId(value) {
@@ -291,6 +467,8 @@ export const scenes = {
   office: {
     id: 'office',
     label: '办公室',
+    floorLabel: '1F',
+    mapTitle: '楼层小地图',
     zones,
     destinations,
     cameraFloor: officeFloor,
@@ -298,9 +476,24 @@ export const scenes = {
     spawn: destinations.entry.point,
     spawnYaw: -1.95,
   },
+  'office-2f': {
+    id: 'office-2f',
+    label: '办公室 2F',
+    floorLabel: '2F',
+    mapTitle: '2F 小地图',
+    zones: floorTwoZones,
+    destinations: floorTwoDestinations,
+    cameraFloor: floorTwoFloor,
+    overview: { target: [0, 0, 0], position: [0, 26, 17] },
+    spawn: floorTwoDestinations.entry.point,
+    // 出生在电梯厅西侧，面向南边的大厅（相机退到电梯墙前）。
+    spawnYaw: Math.PI,
+  },
   rooftop: {
     id: 'rooftop',
     label: '天台',
+    floorLabel: '天台',
+    mapTitle: '天台小地图',
     zones: rooftopZones,
     destinations: rooftopDestinations,
     cameraFloor: rooftopFloor,

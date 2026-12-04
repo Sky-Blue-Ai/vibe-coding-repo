@@ -3,6 +3,10 @@
 同一 Colyseus 房间 `office` 内按 `sceneId` 隔离玩家：同场景互见、可坐下、互动同步；
 跨场景互不可见，坐标 / 座位 / 互动状态互不串。单机模式仍完全本地切换。
 
+> C4 追加：`sceneOrder` 现在是 `['office', 'office-2f', 'rooftop']`，2F 场景与电梯
+> 完全复用本文的 `switch-scene` 协议（含冷却与出生点校验），服务端不需要新消息。
+> 楼层数据 / 电梯客户端逻辑见 [C4-FLOORS.md](./C4-FLOORS.md)。
+
 ## 改动文件
 
 - 服务端：`server/office-room.js`
@@ -121,9 +125,10 @@ scene-changed {
 
 ```sh
 cd projects/f11-office
-npm test                                  # 49 项纯逻辑测试
-node scripts/check-multi-scene.mjs --port 5213
+npm test                                  # 56 项纯逻辑测试（含 C4 楼层）
+node scripts/check-multi-scene.mjs --port 5213     # 含 2F 楼层阶段
 node scripts/headless-multi-scene.mjs --port 5216 --report /tmp/c3.json --screenshot /tmp/c3
+node scripts/headless-floors.mjs --port 5214 --report /tmp/c4.json --screenshot /tmp/c4
 node scripts/check-interact-sync.mjs --port 5214   # B4 回归
 npm run build:site
 cd ../.. && npm run build
@@ -148,4 +153,5 @@ peers 恢复为 1、天台灯仍为默认打开；B 切回办公室后从服务�
   24 人量级下全量玩家表 + 客户端过滤是可接受的，暂不为分场景广播增加复杂度。
 - 断线重连仍是新 session（不扩展身份保持 / 座位恢复）。
 - 天台暂无互动物件；`sceneStates.rooftop` 保留默认值，供后续物件接入。
-- 未做 C4 楼层 / 电梯、账号持久化、聊天。
+- 楼层（C4）已实现：2F 有自己的 `sceneStates['office-2f']` 与座位表，电梯切换复用
+  `switch-scene`；仍不支持账号持久化、聊天、白板 / 语音。

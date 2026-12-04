@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { destinations, sceneOrder, scenes, seatApproaches, seatsIn, zoneLabelAtFor } from './layout.js';
+import { destinations, elevators, sceneOrder, scenes, seatApproaches, seatsIn, zoneLabelAtFor } from './layout.js';
 import { sceneNavigations } from './navigation.js';
 import { buildAvatar, buildOffice, officeShared, poseAvatar } from './office.js';
 import { buildZones } from './zones.js';
+import { buildFloor2, floor2Shared } from './floor2.js';
 import { buildRoof, roofShared } from './roof.js';
 import { disposeScene } from './dispose.js';
 import { connectOffice } from './multiplayer.js';
@@ -36,6 +37,8 @@ const sceneButtons = Object.fromEntries(
 );
 const sceneNotice = document.querySelector('#scene-notice');
 const mapTitle = document.querySelector('#map-title');
+const floorBadge = document.querySelector('#floor-badge');
+const elevatorHint = document.querySelector('#elevator-hint');
 const form = document.querySelector('#visitor-form');
 const nameInput = document.querySelector('#visitor-name');
 const nameError = document.querySelector('#name-error');
@@ -275,9 +278,13 @@ function start(renderer, name) {
       // 避免在旧场景里走两步又被服务端快照重置。
       if (button) button.disabled = sceneId !== 'office' || sceneSwitching;
     }
-    if (mapTitle) mapTitle.textContent = sceneId === 'office' ? '楼层小地图' : '天台小地图';
-    interactionHint.hidden = sceneId !== 'office';
+    if (mapTitle) mapTitle.textContent = sceneDef?.mapTitle ?? '楼层小地图';
+    if (floorBadge) floorBadge.textContent = sceneDef?.floorLabel ?? '';
+    // 有可互动物件的场景才显示互动提示（1F / 2F）；天台不显示。
+    const hasInteractables = interactables.length > 0;
+    interactionHint.hidden = !hasInteractables;
     interactionHint.textContent = online ? '物件互动已同步 · 同场景可见' : '物件互动仅本地';
+    if (!hasInteractables && elevatorHint) elevatorHint.hidden = true;
   }
 
   function notifyScene(text, duration = 2600) {
@@ -297,6 +304,61 @@ function start(renderer, name) {
     }
   }
 
+  // 场景按钮与电梯共用的切换入口：单机本地 loadScene，联机走 switch-scene
+  // 并等待 ack；loading 期间的输入门控与 C3 完全一致。
+  function requestSceneSwitch(target) {
+    const intent = sceneSwitchIntent({
+      online: Boolean(network?.online),
+      currentSceneId: sceneId,
+      targetSceneId: target,
+      switching: sceneSwitching,
+    });
+    if (intent === 'busy' || intent === 'none') return;
+    if (intent === 'local') {
+      // 单机模式：保持原有的本地切换，不经过服务端。
+      loadScene(target);
+      return;
+    }
+    sceneSwitching = true;
+    pendingSceneSwitch = { sceneId: target, request: ++sceneRequest };
+    // 切换窗口内冻结本地运动 / 寻路：服务端 ack 会按目标场景出生点重置，
+    // 旧场景里的乐观移动只会被快照覆盖。
+    pressed.clear();
+    route = [];
+    pendingSeat = null;
+    awaitingSeat = null;
+    // seated 有意不在请求发出时清除：切换失败时玩家仍坐在原座位，服务端也还没
+    // 释放；由 ack 后的 loadScene / onSceneChange 统一重置，避免本地与权威状态
+    // 不一致（在请求窗口内站起来还会多出一次未确认的 stand）。
+    marker.visible = false;
+    markerUntil = 0;
+    if (elevatorHint) elevatorHint.hidden = true;
+    updateRoute();
+    updateSceneControls();
+    if (!network.switchScene(target, pendingSceneSwitch.request)) {
+      // 连接状态刚变化：不要卡在 loading；离线时改为本地切换。
+      sceneSwitching = false;
+      pendingSceneSwitch = null;
+      if (network?.online) notifyScene('切换场景失败');
+      else loadScene(target);
+    }
+  }
+
+  // 电梯：走与场景按钮相同的切换路径，但必须先靠近电梯（约 2m）。
+  // 距离仍用几何中心，与 aim() 的点击判定保持一致。
+  function rideElevator() {
+    if (localInputBlocked({ switching: sceneSwitching })) return;
+    const trip = elevators[sceneId];
+    const feature = features.elevator;
+    if (!trip || !feature) return;
+    const center = centerOf(feature.group);
+    if (Math.hypot(position.x - center.x, position.z - center.z) > maxInteractDistance) {
+      notify('电梯 · 请走近一些');
+      return;
+    }
+    requestSceneSwitch(trip.target);
+  }
+
   function loadScene(id) {
     const previousShared = worldShared;
     sceneId = id;
@@ -313,13 +375,14 @@ function start(renderer, name) {
       world.clear();
       peers.clear();
     }
-    worldShared = id === 'office' ? officeShared : roofShared;
+    worldShared = id === 'office' ? officeShared : id === 'office-2f' ? floor2Shared : roofShared;
 
     route = [];
     pendingSeat = seated = awaitingSeat = null;
     markerUntil = 0; seatRequest = 0; noticeUntil = 0;
     interactionNotice = { text: '', until: 0 };
     pressed.clear();
+    if (elevatorHint) elevatorHint.hidden = true;
 
     if (id === 'office') {
       const office = buildOffice(world);
@@ -333,12 +396,14 @@ function start(renderer, name) {
       // 新增区域的隔断随主建筑一起在远景模式隐藏，家具和地签保留。
       building.add(zoneLayer.building);
       lighting.setCity(building.userData.city);
-      // 无条件恢复灯 / 投影幕：单机切走再切回时本地视觉已随场景销毁，
-      // 不能只在联机时恢复，也不能用 toggle 推断旧状态。
-      // 联机时这是有意顺序：先用本地缓存立即恢复，随后 multiplayer 的
-      // scene-changed -> sync 会用服务端快照覆盖，避免切换窗口内闪回默认状态。
-      syncSceneInteractState(interactState, { lighting, features });
-      interiorGlowLevel = interactState.lightsOn ? 1 : 0;
+    } else if (id === 'office-2f') {
+      const floor2 = buildFloor2(world);
+      building = floor2.building;
+      decor = floor2.decor;
+      seatingTargets = floor2.seatingTargets;
+      interactables = floor2.interactables;
+      features = floor2.features;
+      lighting.setCity(floor2.city);
     } else {
       const roof = buildRoof(world);
       building = roof.building;
@@ -349,7 +414,16 @@ function start(renderer, name) {
       lighting.setCity(roof.city);
     }
 
-    // 办公室专用的吊灯/射灯/光晕只属于办公室；天台用 roof.js 自己的点光源。
+    // 有灯 / 投影幕的场景（1F / 2F）在重建后无条件恢复本地缓存状态：
+    // 单机切走再切回时视觉已随场景销毁，不能靠 toggle 推断旧状态。
+    // 联机时这是有意顺序：先用本地缓存立即恢复，随后 multiplayer 的
+    // scene-changed -> sync 会用服务端快照覆盖，避免切换窗口内闪回默认状态。
+    if (id === 'office' || id === 'office-2f') {
+      syncSceneInteractState(interactState, { lighting, features });
+      interiorGlowLevel = interactState.lightsOn ? 1 : 0;
+    }
+
+    // 1F 专用的吊灯/射灯/光晕只属于 1F；2F 与天台用自己的点光源。
     const officeLighting = id === 'office';
     for (const lamp of lighting.lamps) lamp.visible = officeLighting;
     for (const spot of lighting.accents) spot.visible = officeLighting;
@@ -509,6 +583,10 @@ function start(renderer, name) {
     // 在线切换的 loading 窗口内不响应互动：服务端快照马上覆盖场景与状态，
     // 本地乐观切换只会闪一下再被校正。
     if (localInputBlocked({ switching: sceneSwitching })) return;
+    if (id === 'elevator') {
+      rideElevator();
+      return;
+    }
     const action = interactAction(id, sceneId);
     if (!action) return;
     const online = Boolean(network?.online);
@@ -773,8 +851,15 @@ function start(renderer, name) {
       sightRay.far = Math.max(0, sightDistance - .08);
       const blocked = crossesWall([position.x, position.z], [center.x, center.z])
         || Boolean(sightRay.intersectObjects(occluders, true)[0]);
+      const action = interaction.object.userData.interact;
       if (near && !blocked) {
-        interactionHit = { ...interaction, kind: 'interact', action: interaction.object.userData.interact };
+        interactionHit = { ...interaction, kind: 'interact', action, near: true };
+      } else if (!near && action === 'elevator') {
+        // 电梯是楼层切换入口，不是 interact 协议里的物件：远距也返回命中，
+        // 由 activate('elevator') → rideElevator() 统一做 2m 判断并提示
+        // 「请走近一些」，避免 pointerup 落到地面寻路走到电梯下方。
+        // 近距但被墙挡住时仍不返回命中（rideElevator 只查距离，放行会穿墙切换）。
+        interactionHit = { ...interaction, kind: 'interact', action, near: false };
       }
     }
     const seat = ray.intersectObjects(seatingTargets, true)[0];
@@ -784,8 +869,14 @@ function start(renderer, name) {
     return interactionHit ?? seatHit;
   }
 
+  function hideElevatorHint() {
+    canvas.classList.remove('can-elevator');
+    if (elevatorHint) elevatorHint.hidden = true;
+  }
+
   canvas.addEventListener('pointerdown', event => {
     if (localInputBlocked({ switching: sceneSwitching })) return;
+    hideElevatorHint();
     if (click) {
       click = null;
       return;
@@ -799,10 +890,23 @@ function start(renderer, name) {
     if (localInputBlocked({ switching: sceneSwitching })) {
       click = null;
       canvas.classList.remove('can-sit');
+      hideElevatorHint();
       return;
     }
     if (!click) {
-      if (event.pointerType === 'mouse' && !event.buttons) canvas.classList.toggle('can-sit', Boolean(aim(event)));
+      if (event.pointerType === 'mouse' && !event.buttons) {
+        const hit = aim(event);
+        // 远距电梯命中只用于点击后提示「请走近一些」，悬停光标与楼层提示
+        // 仍只在 2m 内出现。
+        const reachable = Boolean(hit) && hit.near !== false;
+        canvas.classList.toggle('can-sit', reachable);
+        const elevator = reachable && hit.kind === 'interact' && hit.action === 'elevator';
+        canvas.classList.toggle('can-elevator', elevator);
+        if (elevatorHint) {
+          elevatorHint.hidden = !elevator;
+          if (elevator) elevatorHint.textContent = `乘电梯去 ${elevators[sceneId]?.label ?? '目标楼层'}`;
+        }
+      }
       return;
     }
     if (event.pointerId !== click.id) return;
@@ -813,7 +917,11 @@ function start(renderer, name) {
       updateFollowCamera();
     }
   });
-  canvas.addEventListener('pointercancel', () => { click = null; });
+  canvas.addEventListener('pointercancel', () => { click = null; hideElevatorHint(); });
+  canvas.addEventListener('pointerleave', () => {
+    canvas.classList.remove('can-sit');
+    hideElevatorHint();
+  });
   canvas.addEventListener('pointerup', event => {
     if (localInputBlocked({ switching: sceneSwitching })) {
       click = null;
@@ -822,6 +930,7 @@ function start(renderer, name) {
     if (!click || click.id !== event.pointerId) return;
     const dragged = click.dragged;
     click = null;
+    hideElevatorHint();
     if (dragged) return;
     const hit = aim(event);
     if (hit) {
@@ -861,39 +970,7 @@ function start(renderer, name) {
     });
   }
   for (const id of sceneOrder) {
-    sceneButtons[id]?.addEventListener('click', () => {
-      const intent = sceneSwitchIntent({
-        online: Boolean(network?.online),
-        currentSceneId: sceneId,
-        targetSceneId: id,
-        switching: sceneSwitching,
-      });
-      if (intent === 'busy' || intent === 'none') return;
-      if (intent === 'local') {
-        // 单机模式：保持原有的本地切换，不经过服务端。
-        loadScene(id);
-        return;
-      }
-      sceneSwitching = true;
-      pendingSceneSwitch = { sceneId: id, request: ++sceneRequest };
-      // 切换窗口内冻结本地运动 / 寻路：服务端 ack 会按目标场景出生点重置，
-      // 旧场景里的乐观移动只会被快照覆盖。
-      pressed.clear();
-      route = [];
-      pendingSeat = null;
-      awaitingSeat = null;
-      marker.visible = false;
-      markerUntil = 0;
-      updateRoute();
-      updateSceneControls();
-      if (!network.switchScene(id, pendingSceneSwitch.request)) {
-        // 连接状态刚变化：不要卡在 loading；离线时改为本地切换。
-        sceneSwitching = false;
-        pendingSceneSwitch = null;
-        if (network?.online) notifyScene('切换场景失败');
-        else loadScene(id);
-      }
-    });
+    sceneButtons[id]?.addEventListener('click', () => requestSceneSwitch(id));
   }
   new ResizeObserver(resize).observe(viewport);
   resize();
@@ -974,9 +1051,13 @@ function start(renderer, name) {
       coffeeStarts: features.coffee?.starts ?? 0,
       waterActive: features.water?.active ?? false,
       sceneId,
+      floorLabel: sceneDef?.floorLabel ?? '',
+      elevator: elevators[sceneId]?.target ?? null,
       sceneSwitching,
       position: [position.x, position.z],
       interact: { ...interactState },
+      notice: { ...interactionNotice },
+      seatNoticeUntil: noticeUntil,
       interactStates: Object.fromEntries(
         sceneOrder.map(id => [id, { ...sceneInteractStates[id] }]),
       ),
@@ -989,6 +1070,20 @@ function start(renderer, name) {
     window.__f11interact = id => { activate(id); return { ...interactState }; };
     // DEV-only：直接走点击寻路的同一入口，供脚本验证切换窗口内的输入门控。
     window.__f11goTo = (x, z) => goTo([x, z]);
+    // DEV-only：电梯交互的真实入口（含 2m 距离检查与联机 switch-scene）。
+    window.__f11rideElevator = () => { rideElevator(); return sceneId; };
+    window.__f11elevatorCenter = () => {
+      const feature = features.elevator;
+      if (!feature) return null;
+      const center = centerOf(feature.group);
+      return [center.x, center.z];
+    };
+    // DEV-only：把跟随视角转向某个平面点，供脚本把电梯投影到屏幕坐标。
+    window.__f11lookAt = (x, z) => {
+      yaw = Math.atan2(x - position.x, z - position.z);
+      updateFollowCamera();
+      return yaw;
+    };
     window.__f11world = () => {
       const geometries = new Set(), materials = new Set(), textures = new Set();
       world.traverse(object => {
@@ -1043,7 +1138,7 @@ function start(renderer, name) {
     window.__f11aimAt = (x, y) => {
       const hit = aim({ clientX: x, clientY: y });
       const ground = ray.ray.intersectPlane(plane, worldPoint) ? [worldPoint.x, worldPoint.z] : null;
-      return { hit: hit ? { kind: hit.kind, action: hit.action, seats: hit.object.userData.seats?.map(seat => seat.id) } : null, ground };
+      return { hit: hit ? { kind: hit.kind, action: hit.action, near: hit.near ?? null, seats: hit.object.userData.seats?.map(seat => seat.id) } : null, ground };
     };
     window.__f11pointOf = id => {
       if (id === 'screen') return [-2.23, 2.63, -2.95];
@@ -1076,10 +1171,10 @@ function start(renderer, name) {
       }
     } else autoAccum = 0;
     lighting.update(seconds);
-    // 办公室吊顶灯带材质随开关阻尼变化（常驻灯光不经过 registerInteriorGlow，
-    // 避免切换场景时累积旧材质）。
+    // 吊顶灯带材质随开关阻尼变化（1F / 2F 各有一份；常驻灯光不经过
+    // registerInteriorGlow，避免切换场景时累积旧材质）。
     interiorGlowLevel = THREE.MathUtils.damp(interiorGlowLevel, interactState.lightsOn ? 1 : 0, 9, seconds);
-    if (sceneId === 'office' && building?.userData?.interiorGlow) {
+    if (building?.userData?.interiorGlow) {
       const glow = building.userData.interiorGlow;
       glow.material.color.copy(glow.off).lerp(glow.on, interiorGlowLevel);
     }

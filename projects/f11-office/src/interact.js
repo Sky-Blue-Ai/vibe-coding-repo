@@ -19,8 +19,12 @@ export const interactObjectOrder = Object.keys(interactObjects);
 
 // 互动按场景分组：坐标、距离、动作都只对玩家当前场景生效。
 // 天台目前没有可互动物件，保留空表，避免误用办公室坐标操作天台。
+// C4：2F 只有一盏灯开关（电梯是客户端场景切换入口，不走 interact 协议）。
 export const interactObjectsByScene = {
   office: interactObjects,
+  'office-2f': {
+    lights: { label: '2F 灯开关', center: [-2.66, -1.4], kind: 'state', actions: ['toggle'] },
+  },
   rooftop: {},
 };
 
