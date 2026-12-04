@@ -8,6 +8,9 @@ import { buildRoof, roofShared } from './roof.js';
 import { disposeScene } from './dispose.js';
 import { connectOffice } from './multiplayer.js';
 import { cleanVisitorName, visitorNameLimit } from './visitor.js';
+import {
+  defaultInteractState, interactAction, interactObjects, interactionRadius, nextInteractState,
+} from './interact.js';
 import { periodName } from './props.js';
 import { addEveningLight } from './finishes.js';
 import './style.css';
@@ -137,7 +140,9 @@ function start(renderer, name) {
   let allWalls = [], interactableSet = new Set(), occluders = [];
   let map = () => {};
   let avatar = null, trail = null, marker = null, destinationRing = null;
-  let currentHour = 18, lightsOn = true, interiorGlowLevel = 1;
+  let currentHour = 18, interiorGlowLevel = 1;
+  // 灯 / 投影幕的当前状态；联机时以服务端广播为准，单机时只影响本地。
+  let interactState = { ...defaultInteractState };
   let route = [], pendingSeat = null, seated = null, awaitingSeat = null;
   let markerUntil = 0, seatRequest = 0, noticeUntil = 0;
   let interactionNotice = { text: '', until: 0 };
@@ -145,7 +150,7 @@ function start(renderer, name) {
   const position = new THREE.Vector3();
   const pressed = new Set();
   const peers = new Map();
-  const maxInteractDistance = 2.0;
+  const maxInteractDistance = interactionRadius;
   const interactionCenters = new WeakMap();
   const debug = import.meta.env.DEV;
 
@@ -219,7 +224,7 @@ function start(renderer, name) {
   let worldShared = null;
 
   const interactionHint = document.createElement('p');
-  interactionHint.textContent = '物件互动仅本地 · 联机暂不同步';
+  interactionHint.textContent = '物件互动仅本地';
   interactionHint.style.cssText = 'margin:1px 0 0;font-size:10px;line-height:1.4;color:#7b6a4c';
   document.querySelector('.scene-status').append(interactionHint);
 
@@ -242,6 +247,7 @@ function start(renderer, name) {
     }
     if (mapTitle) mapTitle.textContent = sceneId === 'office' ? '楼层小地图' : '天台小地图';
     interactionHint.hidden = sceneId !== 'office';
+    interactionHint.textContent = online ? '物件互动已同步 · 同房间可见' : '物件互动仅本地';
   }
 
   function loadScene(id) {
@@ -277,9 +283,11 @@ function start(renderer, name) {
       // 新增区域的隔断随主建筑一起在远景模式隐藏，家具和地签保留。
       building.add(zoneLayer.building);
       lighting.setCity(building.userData.city);
-      lighting.setInterior(lightsOn);
-      features.setSwitchOn(lightsOn);
-      interiorGlowLevel = lightsOn ? 1 : 0;
+      lighting.setInterior(interactState.lightsOn);
+      features.setSwitchOn(interactState.lightsOn);
+      interiorGlowLevel = interactState.lightsOn ? 1 : 0;
+      // 联机重连可能重建办公室：投影幕要恢复到服务端状态。
+      if (network?.online && interactState.screenLowered) features.projector.toggle();
     } else {
       const roof = buildRoof(world);
       building = roof.building;
@@ -415,21 +423,62 @@ function start(renderer, name) {
     interactionNotice = { text, until: performance.now() + 1900 };
   }
 
-  function activate(id) {
-    if (id === 'coffee') {
-      features.coffee.start();
-      notify('咖啡机 · 正在出咖啡');
-    } else if (id === 'water') {
-      features.water.start();
-      notify('饮水机 · 接水中');
-    } else if (id === 'screen') {
-      notify(features.projector.toggle() ? '投影幕 · 已降下' : '投影幕 · 已升起');
-    } else if (id === 'lights') {
-      lightsOn = !lightsOn;
+  // 把灯 / 投影幕状态写到当前场景的视觉对象上；状态相同则不重复触发动画。
+  function applyInteractState(state) {
+    if (!state) return;
+    const previous = interactState;
+    const lightsOn = typeof state.lightsOn === 'boolean' ? state.lightsOn : previous.lightsOn;
+    const screenLowered = typeof state.screenLowered === 'boolean' ? state.screenLowered : previous.screenLowered;
+    if (lightsOn === previous.lightsOn && screenLowered === previous.screenLowered) return;
+    interactState = { lightsOn, screenLowered };
+    if (lightsOn !== previous.lightsOn) {
       lighting.setInterior(lightsOn);
       features.setSwitchOn(lightsOn);
-      notify(lightsOn ? '灯光 · 已打开' : '灯光 · 已关闭');
     }
+    if (screenLowered !== previous.screenLowered && features.projector
+      && features.projector.lowered !== screenLowered) {
+      features.projector.toggle();
+    }
+  }
+
+  function interactNotice(id) {
+    if (id === 'coffee') return '咖啡机 · 正在出咖啡';
+    if (id === 'water') return '饮水机 · 接水中';
+    if (id === 'screen') return interactState.screenLowered ? '投影幕 · 已降下' : '投影幕 · 已升起';
+    return interactState.lightsOn ? '灯光 · 已打开' : '灯光 · 已关闭';
+  }
+
+  // 本地先乐观执行，再发给服务端；服务端广播会用权威状态校正。
+  // 单机模式 network.interact 返回 false，表现与以前完全一致。
+  function activate(id) {
+    const action = interactAction(id);
+    if (!action) return;
+    if (id === 'coffee') features.coffee?.start();
+    else if (id === 'water') features.water?.start();
+    else applyInteractState(nextInteractState(interactState, id));
+    notify(interactNotice(id));
+    if (network?.online) {
+      // 先强制上报一次坐标：服务端按自己已知的 pose 判距离，
+      // 避免 15Hz 位置同步的滞后把真实的 2m 内操作误判成过远。
+      network.pose(position.x, position.z, avatar.body.rotation.y, true);
+      network.interact(id, action);
+    }
+  }
+
+  // 其他玩家触发的互动：短时动画直接播放，灯 / 投影幕应用服务端状态。
+  function onRemoteInteract(message) {
+    if (!message || typeof message !== 'object') return;
+    if (message.event === 'start') {
+      if (message.objectId === 'coffee') {
+        features.coffee?.start();
+        notify('咖啡机 · 有人正在出咖啡');
+      } else if (message.objectId === 'water') {
+        features.water?.start();
+        notify('饮水机 · 有人接水中');
+      }
+      return;
+    }
+    if (message.state) applyInteractState(message.state);
   }
   const direction = new THREE.Vector2();
   const forward = new THREE.Vector2();
@@ -495,6 +544,18 @@ function start(renderer, name) {
       awaitingSeat = null;
       if (result.accepted || result.disconnected) sit(request);
       else noticeUntil = performance.now() + 2300;
+    },
+    onInteract: onRemoteInteract,
+    onInteractState(state) {
+      applyInteractState(state);
+    },
+    // 服务端拒绝时把乐观更新回滚到权威状态；距离外操作不会影响其他玩家。
+    onInteractResult(result) {
+      if (!result || result.accepted !== false) return;
+      if (result.state) applyInteractState(result.state);
+      notify(result.reason === 'too-far' ? '互动未同步 · 距离过远'
+        : result.reason === 'rate-limit' ? '互动未同步 · 操作太频繁'
+          : '互动未同步 · 服务端拒绝');
     },
   });
 
@@ -584,7 +645,10 @@ function start(renderer, name) {
     if (interaction) {
       const root = interactRoot(interaction.object);
       const center = centerOf(root);
-      const near = Math.hypot(position.x - center.x, position.z - center.z) <= maxInteractDistance;
+      // 距离用共享中心点（与服务端同一份数据）；视线遮挡仍用几何中心。
+      const spec = interactObjects[interaction.object.userData.interact];
+      const [centerX, centerZ] = spec?.center ?? [center.x, center.z];
+      const near = Math.hypot(position.x - centerX, position.z - centerZ) <= maxInteractDistance;
       eyePoint.set(position.x, 1.45, position.z);
       sightDirection.set(center.x - eyePoint.x, Math.max(.5, center.y - eyePoint.y), center.z - eyePoint.z);
       const sightDistance = sightDirection.length();
@@ -752,8 +816,13 @@ function start(renderer, name) {
       lightsOn: lighting.lightsOn,
       hour: lighting.hour,
       screenLowered: features.projector?.lowered ?? false,
+      coffeeActive: features.coffee?.active ?? false,
+      waterActive: features.water?.active ?? false,
+      interact: { ...interactState },
     });
     window.__f11setTime = setTime;
+    // DEV-only：绕过鼠标射线直接触发互动，供双客户端脚本验证同步。
+    window.__f11interact = id => { activate(id); return { ...interactState }; };
     window.__f11world = () => {
       const geometries = new Set(), materials = new Set(), textures = new Set();
       world.traverse(object => {
@@ -843,7 +912,7 @@ function start(renderer, name) {
     lighting.update(seconds);
     // 办公室吊顶灯带材质随开关阻尼变化（常驻灯光不经过 registerInteriorGlow，
     // 避免切换场景时累积旧材质）。
-    interiorGlowLevel = THREE.MathUtils.damp(interiorGlowLevel, lightsOn ? 1 : 0, 9, seconds);
+    interiorGlowLevel = THREE.MathUtils.damp(interiorGlowLevel, interactState.lightsOn ? 1 : 0, 9, seconds);
     if (sceneId === 'office' && building?.userData?.interiorGlow) {
       const glow = building.userData.interiorGlow;
       glow.material.color.copy(glow.off).lerp(glow.on, interiorGlowLevel);

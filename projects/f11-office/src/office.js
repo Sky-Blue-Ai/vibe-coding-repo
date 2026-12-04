@@ -440,7 +440,8 @@ function coffeeMachine(parent) {
       puff.material.opacity = state.steamVisible ? Math.max(0, .32 * (1 - rise)) : 0;
     });
   }
-  return { group, start, update };
+  // active 只用于测试/调试观察动画是否在播放（B4 双客户端验证）。
+  return { group, start, update, get active() { return cycle.active; } };
 }
 
 function waterDispenser(parent) {
@@ -480,7 +481,7 @@ function waterDispenser(parent) {
     stream.visible = state.streamVisible;
     if (state.streamVisible) stream.scale.y = state.streamScale;
   }
-  return { group, start, update };
+  return { group, start, update, get active() { return cycle.active; } };
 }
 
 function wallSwitch(parent) {
