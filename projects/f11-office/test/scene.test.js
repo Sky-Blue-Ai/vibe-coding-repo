@@ -122,6 +122,16 @@ test('reception partition blocks the direct crossing', () => {
   assertPathWalkable(start, path);
 });
 
+test('region shortcuts point at walkable zone centers', () => {
+  for (const [name, zoneId] of [['reception', 'reception'], ['pantry', 'pantry']]) {
+    const destination = destinations[name];
+    assert.ok(destination, `${name} destination is exported`);
+    assert.equal(canWalk(...destination.point), true, `${name} destination must be walkable`);
+    assert.equal(zoneLabelAt(...destination.point), zones.find(zone => zone.id === zoneId).label);
+  }
+  assert.notDeepEqual(destinations.reception.point, destinations.pantry.point);
+});
+
 test('pantry is reachable from the entry and the reception', () => {
   for (const start of [destinations.entry.point, destinations.reception.point]) {
     const path = findPath(start, destinations.pantry.point);

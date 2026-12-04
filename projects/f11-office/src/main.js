@@ -14,6 +14,11 @@ const status = document.querySelector('#location');
 const roomStatus = document.querySelector('#room-status');
 const reset = document.querySelector('#reset-camera');
 const viewMode = document.querySelector('#view-mode');
+// 区域快捷入口复用现有 A*：只把目的地中心点交给 goTo。
+const zoneJumps = [
+  [document.querySelector('#go-reception'), destinations.reception],
+  [document.querySelector('#go-pantry'), destinations.pantry],
+];
 const form = document.querySelector('#visitor-form');
 const nameInput = document.querySelector('#visitor-name');
 const nameError = document.querySelector('#name-error');
@@ -339,6 +344,9 @@ function start(renderer, name) {
     resetView();
   });
   reset.addEventListener('click', resetView);
+  for (const [button, destination] of zoneJumps) {
+    button?.addEventListener('click', () => goTo(destination.point));
+  }
   new ResizeObserver(resize).observe(viewport);
   resize();
   resetView();
