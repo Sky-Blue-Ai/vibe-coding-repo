@@ -1,14 +1,18 @@
 import * as THREE from 'three';
 
+function seeded(seed = 83731) {
+  return () => ((seed = (1664525 * seed + 1013904223) >>> 0) / 4294967296);
+}
+
 function texture(size, paint, repeat = 1) {
-  let seed = 83731;
-  function random() {
-    seed = (1664525 * seed + 1013904223) >>> 0;
-    return seed / 4294967296;
-  }
+  return plate(size, size, (ink, width, height, random) => paint(ink, size, random), repeat);
+}
+
+function plate(width, height, paint, repeat = 1) {
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  paint(canvas.getContext('2d'), size, random);
+  canvas.width = width;
+  canvas.height = height;
+  paint(canvas.getContext('2d'), width, height, seeded());
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
@@ -99,7 +103,191 @@ export function makeFinishes() {
     }
   });
 
-  return { stone, wood, weave, screen };
+  function rug(base, border, accent) {
+    return plate(512, 512, (ink, width, height, random) => {
+      ink.fillStyle = base;
+      ink.fillRect(0, 0, width, height);
+      ink.strokeStyle = border;
+      ink.lineWidth = 26;
+      ink.strokeRect(16, 16, width - 32, height - 32);
+      ink.lineWidth = 4;
+      ink.strokeStyle = accent;
+      ink.strokeRect(44, 44, width - 88, height - 88);
+      ink.globalAlpha = .22;
+      ink.lineWidth = 3;
+      for (let i = -height; i < width + height; i += 54) {
+        ink.beginPath();
+        ink.moveTo(i, 48);
+        ink.lineTo(i + height - 96, height - 48);
+        ink.moveTo(i + height - 96, 48);
+        ink.lineTo(i, height - 48);
+        ink.stroke();
+      }
+      ink.globalAlpha = .3;
+      ink.fillStyle = accent;
+      for (let row = 0; row < 7; row++) {
+        for (let column = 0; column < 7; column++) {
+          if ((row + column) % 2) continue;
+          ink.beginPath();
+          ink.arc(92 + column * 55, 92 + row * 55, 3.4, 0, Math.PI * 2);
+          ink.fill();
+        }
+      }
+      ink.globalAlpha = 1;
+      ink.fillStyle = '#ffffff14';
+      for (let i = 0; i < 1600; i++) ink.fillRect(random() * width, random() * height, 1.4, 1);
+    });
+  }
+
+  function painting(index) {
+    return plate(512, 384, (ink, width, height, random) => {
+      if (index === 0) {
+        const sky = ink.createLinearGradient(0, 0, 0, height);
+        sky.addColorStop(0, '#33465c');
+        sky.addColorStop(.55, '#b8735a');
+        sky.addColorStop(1, '#efc38c');
+        ink.fillStyle = sky;
+        ink.fillRect(0, 0, width, height);
+        ink.fillStyle = '#ffe2ae';
+        ink.beginPath();
+        ink.arc(356, 148, 44, 0, Math.PI * 2);
+        ink.fill();
+        ink.fillStyle = '#3d5147';
+        for (let layer = 0; layer < 3; layer++) {
+          ink.beginPath();
+          ink.moveTo(0, height);
+          ink.lineTo(0, 250 + layer * 34);
+          for (let x = 0; x <= width; x += 32) {
+            ink.lineTo(x, 250 + layer * 34 + Math.sin(x * .012 + layer * 2.2) * 24);
+          }
+          ink.lineTo(width, height);
+          ink.closePath();
+          ink.globalAlpha = .42 + layer * .2;
+          ink.fill();
+        }
+        ink.globalAlpha = 1;
+      } else if (index === 1) {
+        ink.fillStyle = '#e8dfcc';
+        ink.fillRect(0, 0, width, height);
+        ink.fillStyle = '#b45f45';
+        ink.fillRect(58, 64, 148, 206);
+        ink.fillStyle = '#3a5c6b';
+        ink.beginPath();
+        ink.arc(300, 170, 96, 0, Math.PI * 2);
+        ink.fill();
+        ink.fillStyle = '#d8ab6d';
+        ink.beginPath();
+        ink.arc(406, 274, 58, 0, Math.PI * 2);
+        ink.fill();
+        ink.strokeStyle = '#42574f';
+        ink.lineWidth = 7;
+        ink.beginPath();
+        ink.moveTo(78, 312);
+        ink.lineTo(438, 312);
+        ink.stroke();
+      } else if (index === 2) {
+        ink.fillStyle = '#dfe3d5';
+        ink.fillRect(0, 0, width, height);
+        ink.strokeStyle = '#42654d';
+        ink.fillStyle = '#78977a';
+        for (let stem = 0; stem < 5; stem++) {
+          const x = 86 + stem * 84;
+          ink.lineWidth = 3;
+          ink.beginPath();
+          ink.moveTo(x, 330);
+          ink.bezierCurveTo(x + 6, 250, x - 12, 170, x + 18, 74);
+          ink.stroke();
+          for (let leaf = 0; leaf < 5; leaf++) {
+            const y = 300 - leaf * 46;
+            ink.beginPath();
+            ink.ellipse(x + (leaf % 2 ? 22 : -18), y, 22, 8, leaf % 2 ? .5 : -.5, 0, Math.PI * 2);
+            ink.fill();
+          }
+        }
+      } else {
+        ink.fillStyle = '#efe6d6';
+        ink.fillRect(0, 0, width, height);
+        const bands = [['#c7855f', 0, 96], ['#315b5c', 96, 220], ['#d9bd8a', 220, 330]];
+        for (const [color, top, bottom] of bands) {
+          ink.fillStyle = color;
+          ink.fillRect(0, top, width, bottom - top);
+        }
+        ink.globalAlpha = .16;
+        ink.fillStyle = '#ffffff';
+        for (let i = 0; i < 900; i++) ink.fillRect(random() * width, random() * height, 2, 1);
+        ink.globalAlpha = 1;
+      }
+      ink.strokeStyle = '#00000018';
+      ink.lineWidth = 12;
+      ink.strokeRect(0, 0, width, height);
+    });
+  }
+
+  const rugMeeting = rug('#4a625c', '#283d39', '#b9c7aa');
+  const rugLounge = rug('#b08b63', '#6f5339', '#e6d2b0');
+  const rugEntry = rug('#5d6472', '#363c47', '#c7c2b3');
+
+  const paintings = [painting(0), painting(1), painting(2), painting(3)];
+
+  const cork = plate(512, 384, (ink, width, height, random) => {
+    ink.fillStyle = '#a97c4f';
+    ink.fillRect(0, 0, width, height);
+    for (let i = 0; i < 4200; i++) {
+      ink.fillStyle = random() < .5 ? '#7d57351c' : '#d8ae7b20';
+      ink.fillRect(random() * width, random() * height, 1 + random() * 3, 1 + random() * 2);
+    }
+    const notes = [['#f4e6bb', 54, 52, .05], ['#d9e4cf', 226, 74, -.04], ['#e9c9b4', 358, 44, .03], ['#c9d8e6', 120, 214, -.05], ['#f2dfae', 304, 222, .04]];
+    for (const [color, x, y, angle] of notes) {
+      ink.save();
+      ink.translate(x, y);
+      ink.rotate(angle);
+      ink.fillStyle = '#00000022';
+      ink.fillRect(6, 8, 116, 94);
+      ink.fillStyle = color;
+      ink.fillRect(0, 0, 116, 94);
+      ink.fillStyle = '#5a5145aa';
+      for (let line = 0; line < 4; line++) ink.fillRect(14, 22 + line * 15, 88 - (line % 3) * 18, 4);
+      ink.fillStyle = '#c94a3e';
+      ink.beginPath();
+      ink.arc(58, 8, 5, 0, Math.PI * 2);
+      ink.fill();
+      ink.restore();
+    }
+  });
+
+  const clock = plate(256, 256, (ink, width, height) => {
+    ink.fillStyle = '#f3ead8';
+    ink.beginPath();
+    ink.arc(128, 128, 124, 0, Math.PI * 2);
+    ink.fill();
+    ink.strokeStyle = '#5c4a36';
+    ink.lineWidth = 8;
+    ink.stroke();
+    ink.fillStyle = '#3c3126';
+    for (let tick = 0; tick < 12; tick++) {
+      const angle = tick / 12 * Math.PI * 2;
+      ink.save();
+      ink.translate(128, 128);
+      ink.rotate(angle);
+      ink.fillRect(-2, -106, 4, tick % 3 ? 10 : 18);
+      ink.restore();
+    }
+    ink.strokeStyle = '#2f2923';
+    ink.lineWidth = 6;
+    ink.lineCap = 'round';
+    ink.beginPath();
+    ink.moveTo(128, 128);
+    ink.lineTo(128, 66);
+    ink.moveTo(128, 128);
+    ink.lineTo(172, 146);
+    ink.stroke();
+    ink.fillStyle = '#b04c3e';
+    ink.beginPath();
+    ink.arc(128, 128, 7, 0, Math.PI * 2);
+    ink.fill();
+  });
+
+  return { stone, wood, weave, screen, rugMeeting, rugLounge, rugEntry, paintings, cork, clock };
 }
 
 function glowTexture() {
