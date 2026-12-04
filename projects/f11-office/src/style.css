@@ -90,6 +90,28 @@ button:focus-visible, input:focus-visible { outline: 2px solid #147e69; outline-
 .zone-tools { position: absolute; top: 64px; right: 20px; display: flex; gap: 6px; }
 .camera-tools button, .zone-tools button { padding: 9px 12px; font-size: 12px; }
 .camera-tools button:hover, .zone-tools button:hover { background: #e8f0e5; }
+.time-panel {
+  position: absolute;
+  left: 20px;
+  bottom: 20px;
+  display: grid;
+  gap: 6px;
+  padding: 9px 11px;
+  border: 1px solid #cbd9cc;
+  border-radius: 10px;
+  background: #fafbf3f2;
+  box-shadow: 0 5px 18px #243c2310;
+  color: #33423b;
+  font-size: 11px;
+  backdrop-filter: blur(6px);
+}
+.time-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.time-label { font-weight: 600; }
+.time-auto { padding: 2px 8px; border: 1px solid #cbd9cc; border-radius: 5px; background: #fff; font-size: 10px; }
+.time-auto.is-on { background: #168673; color: #fff; }
+.time-slider { width: 208px; margin: 0; accent-color: #168673; }
+.time-presets { display: flex; gap: 4px; }
+.time-presets button { flex: 1; padding: 3px 0; border: 1px solid #d3ddcf; border-radius: 5px; background: #fff; font-size: 10px; }
 .map-card { position: absolute; right: 20px; bottom: 20px; width: 181px; padding: 10px; pointer-events: none; }
 .map-title { font-size: 11px; color: #506257; }
 #map { display: block; width: 100%; margin-top: 5px; }
@@ -101,5 +123,14 @@ button:focus-visible, input:focus-visible { outline: 2px solid #147e69; outline-
   .camera-tools { top: 10px; right: 10px; }
   .zone-tools { top: 54px; right: 10px; }
   .camera-tools button, .zone-tools button { padding-inline: 8px; }
+  .time-panel { left: 10px; bottom: 10px; }
+  .time-slider { width: 176px; }
   .map-card { right: 10px; bottom: 10px; width: 126px; padding: 7px; }
+}
+
+/* At 320px the map card and the time panel would collide; a narrower slider
+   leaves a comfortable gutter without stacking them vertically. */
+@media (max-width: 480px) {
+  .time-panel { padding: 7px 8px; gap: 5px; }
+  .time-slider { width: 128px; }
 }

@@ -6,6 +6,7 @@ import { buildAvatar, buildOffice, poseAvatar } from './office.js';
 import { buildZones } from './zones.js';
 import { connectOffice } from './multiplayer.js';
 import { cleanVisitorName, visitorNameLimit } from './visitor.js';
+import { periodName } from './props.js';
 import { addEveningLight } from './finishes.js';
 import './style.css';
 
@@ -54,15 +55,21 @@ form.addEventListener('submit', event => {
 });
 
 function start(renderer, name) {
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 720;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, mobile ? 1.5 : 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.type = mobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.18;
+  renderer.toneMappingExposure = 1.0;
   renderer.domElement.setAttribute('aria-label', '三维办公室');
   renderer.domElement.tabIndex = 0;
   viewport.append(renderer.domElement);
+  // Cheap cinematic vignette; keeps the eye on the room without a post-processing pass.
+  const vignette = document.createElement('div');
+  vignette.setAttribute('aria-hidden', 'true');
+  vignette.style.cssText = 'position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 46%,transparent 40%,rgba(7,14,20,.2) 78%,rgba(5,10,15,.4) 100%)';
+  document.querySelector('#scene').append(vignette);
   renderer.domElement.focus({ preventScroll: true });
 
   const scene = new THREE.Scene();
@@ -118,13 +125,121 @@ function start(renderer, name) {
     orbit.update();
   }
 
-  addEveningLight(scene);
+  const lighting = addEveningLight(scene, { mobile });
 
-  const { seatingTargets, building } = buildOffice(scene);
+  const { seatingTargets, building, interactables, features, decor } = buildOffice(scene);
   const zoneLayer = buildZones(scene);
   seatingTargets.push(...zoneLayer.seatingTargets);
   // 新增区域的隔断随主建筑一起在远景模式隐藏，家具和地签保留。
   building.add(zoneLayer.building);
+  // 建筑与静态家具参与射线遮挡，避免隔着隔断点到另一侧的可互动物件。
+  const occluders = [building, decor];
+  const allWalls = zones.flatMap(zone => zone.walls ?? []);
+  const interactableSet = new Set(interactables);
+  const maxInteractDistance = 2.0;
+  const interactionCenters = new WeakMap();
+
+  function interactRoot(object) {
+    let root = object;
+    while (root.parent && interactableSet.has(root.parent)) root = root.parent;
+    return interactableSet.has(root) ? root : object;
+  }
+
+  function centerOf(object) {
+    let center = interactionCenters.get(object);
+    if (!center) {
+      center = new THREE.Box3().setFromObject(object).getCenter(new THREE.Vector3());
+      interactionCenters.set(object, center);
+    }
+    return center;
+  }
+
+  // 2D wall crossing: the projector screen sits above the partition, so a
+  // camera ray can clear the wall while the player is still on the wrong side.
+  function crossesWall([ax, az], [bx, bz]) {
+    const cross = (ox, oz, px, pz, qx, qz) => (px - ox) * (qz - oz) - (pz - oz) * (qx - ox);
+    return allWalls.some(([[cx, cz], [dx, dz]]) => {
+      const d1 = cross(cx, cz, dx, dz, ax, az), d2 = cross(cx, cz, dx, dz, bx, bz);
+      const d3 = cross(ax, az, bx, bz, cx, cz), d4 = cross(ax, az, bx, bz, dx, dz);
+      return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+    });
+  }
+  lighting.registerInteriorGlow(building.userData.interiorGlow);
+  lighting.setCity(building.userData.city);
+  features.setSwitchOn(true);
+  const interactionHint = document.createElement('p');
+  interactionHint.textContent = '物件互动仅本地 · 联机暂不同步';
+  interactionHint.style.cssText = 'margin:1px 0 0;font-size:10px;line-height:1.4;color:#7b6a4c';
+  document.querySelector('.scene-status').append(interactionHint);
+
+  // Time-of-day panel: slider, quick presets and a slow auto cycle.
+  const timePanel = document.createElement('div');
+  timePanel.className = 'time-panel';
+  timePanel.setAttribute('aria-label', '时间控制');
+  const timeHead = document.createElement('div');
+  timeHead.className = 'time-head';
+  const timeLabel = document.createElement('span');
+  timeLabel.className = 'time-label';
+  const autoButton = document.createElement('button');
+  autoButton.type = 'button';
+  autoButton.textContent = '自动';
+  autoButton.className = 'time-auto';
+  autoButton.setAttribute('aria-pressed', 'false');
+  timeHead.append(timeLabel, autoButton);
+  const timeSlider = document.createElement('input');
+  timeSlider.type = 'range';
+  timeSlider.min = '0';
+  timeSlider.max = '24';
+  timeSlider.step = '.25';
+  timeSlider.className = 'time-slider';
+  timeSlider.setAttribute('aria-label', '一天中的时间');
+  const presets = document.createElement('div');
+  presets.className = 'time-presets';
+  let autoTime = false;
+  let shownMinutes = -1, shownStep = -1;
+
+  // Manual input always wins over the auto cycle: stop it and sync the button.
+  function setAuto(on) {
+    autoTime = on;
+    autoButton.setAttribute('aria-pressed', String(on));
+    autoButton.classList.toggle('is-on', on);
+  }
+
+  // Only touch the DOM when the visible minute or slider step actually changes.
+  function setTime(hour) {
+    const value = ((hour % 24) + 24) % 24;
+    const minutes = Math.round(value * 60) % 1440;
+    const hh = String(Math.floor(minutes / 60)).padStart(2, '0');
+    const mm = String(minutes % 60).padStart(2, '0');
+    const step = Math.round(value * 4) / 4;
+    if (step !== shownStep) {
+      timeSlider.value = String(step);
+      shownStep = step;
+    }
+    if (minutes !== shownMinutes) {
+      shownMinutes = minutes;
+      timeLabel.textContent = `${hh}:${mm} · ${periodName(value)}`;
+    }
+    lighting.applyTime(value);
+  }
+  for (const [label, hour] of [['早晨', 7], ['正午', 12], ['傍晚', 18], ['夜晚', 22]]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.addEventListener('click', () => {
+      setAuto(false);
+      setTime(hour);
+    });
+    presets.append(button);
+  }
+  autoButton.addEventListener('click', () => setAuto(!autoTime));
+  timeSlider.addEventListener('input', () => {
+    setAuto(false);
+    setTime(Number(timeSlider.value));
+  });
+  timePanel.append(timeHead, timeSlider, presets);
+  viewport.append(timePanel);
+  setTime(18);
   const colors = ['#138d77', '#bc6a43', '#545ea7', '#97618e', '#376c98', '#a1702d'];
   const visitorColor = number => colors[(number - 1) % colors.length];
   let ownColor = colors[0];
@@ -150,6 +265,28 @@ function start(renderer, name) {
   let route = [];
   let pendingSeat = null, seated = null, markerUntil = 0;
   let awaitingSeat = null, seatRequest = 0, noticeUntil = 0;
+  let interactionNotice = { text: '', until: 0 };
+
+  function notify(text) {
+    interactionNotice = { text, until: performance.now() + 1900 };
+  }
+
+  function activate(id) {
+    if (id === 'coffee') {
+      features.coffee.start();
+      notify('咖啡机 · 正在出咖啡');
+    } else if (id === 'water') {
+      features.water.start();
+      notify('饮水机 · 接水中');
+    } else if (id === 'screen') {
+      notify(features.projector.toggle() ? '投影幕 · 已降下' : '投影幕 · 已升起');
+    } else if (id === 'lights') {
+      const on = !lighting.lightsOn;
+      lighting.setInterior(on);
+      features.setSwitchOn(on);
+      notify(on ? '灯光 · 已打开' : '灯光 · 已关闭');
+    }
+  }
   const position = avatar.root.position;
   const direction = new THREE.Vector2();
   const forward = new THREE.Vector2();
@@ -159,6 +296,12 @@ function start(renderer, name) {
   const pointer = new THREE.Vector2();
   const worldPoint = new THREE.Vector3();
   const ray = new THREE.Raycaster();
+  // Line-of-sight ray starts at the avatar's eye, not the camera: the follow
+  // camera can sit on the far side of a partition and would otherwise block
+  // every legit interaction through the wall behind the player.
+  const sightRay = new THREE.Raycaster();
+  const eyePoint = new THREE.Vector3();
+  const sightDirection = new THREE.Vector3();
   const peers = new Map();
 
   const network = connectOffice(name, {
@@ -264,6 +407,7 @@ function start(renderer, name) {
   }
 
   window.addEventListener('keydown', event => {
+    if (event.target instanceof HTMLInputElement) return;
     if (!motionKeys.has(event.code) || event.metaKey || event.ctrlKey || event.altKey) return;
     event.preventDefault();
     stand();
@@ -284,7 +428,30 @@ function start(renderer, name) {
     const rect = canvas.getBoundingClientRect();
     pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, 1 - (event.clientY - rect.top) / rect.height * 2);
     ray.setFromCamera(pointer, following ? followCamera : camera);
-    return ray.intersectObjects(seatingTargets, true)[0];
+    // Object interactions need proximity and a clear line of sight; seats stay
+    // clickable from afar because clicking one walks the avatar over to it.
+    const interaction = ray.intersectObjects(interactables, true)[0];
+    let interactionHit = null;
+    if (interaction) {
+      const root = interactRoot(interaction.object);
+      const center = centerOf(root);
+      const near = Math.hypot(position.x - center.x, position.z - center.z) <= maxInteractDistance;
+      eyePoint.set(position.x, 1.45, position.z);
+      sightDirection.set(center.x - eyePoint.x, Math.max(.5, center.y - eyePoint.y), center.z - eyePoint.z);
+      const sightDistance = sightDirection.length();
+      sightRay.set(eyePoint, sightDirection.normalize());
+      sightRay.far = Math.max(0, sightDistance - .08);
+      const blocked = crossesWall([position.x, position.z], [center.x, center.z])
+        || Boolean(sightRay.intersectObjects(occluders, true)[0]);
+      if (near && !blocked) {
+        interactionHit = { ...interaction, kind: 'interact', action: interaction.object.userData.interact };
+      }
+    }
+    const seat = ray.intersectObjects(seatingTargets, true)[0];
+    const seatHit = seat ? { ...seat, kind: 'seat' } : null;
+    // Whichever is closer wins: a chair in front of a prop should seat, not interact.
+    if (interactionHit && seatHit) return interactionHit.distance <= seatHit.distance ? interactionHit : seatHit;
+    return interactionHit ?? seatHit;
   }
 
   canvas.addEventListener('pointerdown', event => {
@@ -318,6 +485,10 @@ function start(renderer, name) {
     if (dragged) return;
     const hit = aim(event);
     if (hit) {
+      if (hit.kind === 'interact') {
+        activate(hit.action);
+        return;
+      }
       sitAt(hit);
       return;
     }
@@ -405,9 +576,77 @@ function start(renderer, name) {
   }
 
   let last = 0;
+  let autoAccum = 0;
+  const debug = import.meta.env.DEV;
+  let debugFrames = 0, debugSince = 0;
+  if (debug) {
+    window.__f11debug = () => ({
+      calls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+      geometries: renderer.info.memory.geometries,
+      textures: renderer.info.memory.textures,
+      dpr: renderer.getPixelRatio(),
+      lightsOn: lighting.lightsOn,
+      hour: lighting.hour,
+      screenLowered: features.projector.lowered,
+    });
+    window.__f11setTime = setTime;
+    // DEV-only teleport for interaction/occlusion checks (no gameplay use).
+    window.__f11teleport = (x, z) => {
+      stand();
+      route = [];
+      pendingSeat = null;
+      marker.visible = false;
+      position.set(x, 0, z);
+      if (following) updateFollowCamera();
+      updateRoute();
+      return [position.x, position.z];
+    };
+    window.__f11scene = scene;
+    window.__f11sky = lighting.sky;
+    window.__f11features = features;
+    window.__f11project = (x, y, z) => {
+      const point = new THREE.Vector3(x, y, z).project(following ? followCamera : camera);
+      const rect = canvas.getBoundingClientRect();
+      return { x: rect.left + (point.x + 1) / 2 * rect.width, y: rect.top + (1 - point.y) / 2 * rect.height };
+    };
+    window.__f11aimAt = (x, y) => {
+      const hit = aim({ clientX: x, clientY: y });
+      const ground = ray.ray.intersectPlane(plane, worldPoint) ? [worldPoint.x, worldPoint.z] : null;
+      return { hit: hit ? { kind: hit.kind, action: hit.action, seats: hit.object.userData.seats?.map(seat => seat.id) } : null, ground };
+    };
+    window.__f11pointOf = id => {
+      if (id === 'screen') return [-2.23, 2.63, -2.95];
+      let point = null;
+      scene.traverse(object => {
+        if (point || object.userData.interact !== id) return;
+        point = new THREE.Box3().setFromObject(object).getCenter(new THREE.Vector3()).toArray();
+      });
+      return point;
+    };
+  }
   renderer.setAnimationLoop(time => {
     const seconds = last ? Math.min((time - last) / 1000, .04) : 0;
     last = time;
+    if (debug) {
+      debugFrames++;
+      if (time - debugSince > 1000) {
+        window.__f11fps = Math.round(debugFrames * 1000 / (time - debugSince));
+        debugFrames = 0;
+        debugSince = time;
+      }
+    }
+    // Auto time updates at ~6.7 Hz instead of every frame; the DOM label only
+    // moves once per simulated minute.
+    if (autoTime) {
+      autoAccum += seconds;
+      if (autoAccum >= .15) {
+        setTime(lighting.hour + autoAccum * .5);
+        autoAccum = 0;
+      }
+    } else autoAccum = 0;
+    lighting.update(seconds);
+    features.update(seconds);
     const x = position.x, z = position.z;
     walk(seconds);
     if (following) updateFollowCamera();
@@ -436,7 +675,9 @@ function start(renderer, name) {
       destinationRing.scale.setScalar(1 + Math.sin(time / 140) * .12);
     }
     const here = zoneLabelAt(position.x, position.z);
-    const message = performance.now() < noticeUntil ? '座位暂时不可用'
+    const now = performance.now();
+    const message = now < noticeUntil ? '座位暂时不可用'
+      : now < interactionNotice.until ? interactionNotice.text
       : seated ? '已坐下 · ' + seated.seat.label
       : awaitingSeat ? '正在确认座位'
       : pendingSeat ? '前往' + pendingSeat.seat.label
