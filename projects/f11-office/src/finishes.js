@@ -102,33 +102,116 @@ export function makeFinishes() {
   return { stone, wood, weave, screen };
 }
 
-export function addEveningLight(scene) {
-  scene.background = new THREE.Color('#233747');
+function glowTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ink = canvas.getContext('2d');
+  const gradient = ink.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gradient.addColorStop(0, 'rgba(255,255,255,1)');
+  gradient.addColorStop(.28, 'rgba(255,246,224,.62)');
+  gradient.addColorStop(.62, 'rgba(255,226,178,.16)');
+  gradient.addColorStop(1, 'rgba(255,220,170,0)');
+  ink.fillStyle = gradient;
+  ink.fillRect(0, 0, 128, 128);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return map;
+}
+
+// One lighting rig for the whole scene: a cool exterior key, a warm interior
+// fill made of ceiling pools and strips, plus additive glow cards that fake bloom.
+export function addEveningLight(scene, { mobile = false } = {}) {
+  scene.background = new THREE.Color('#1b2836');
+  scene.fog = new THREE.Fog('#1e2c3a', 25, 84);
+  const shadowSize = mobile ? 1024 : 2048;
+
   new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'office-sky.jpg', sky => {
     sky.colorSpace = THREE.SRGBColorSpace;
     sky.mapping = THREE.EquirectangularReflectionMapping;
     scene.environment = sky;
-    scene.environmentIntensity = .35;
-    const backdrop = new THREE.Mesh(new THREE.SphereGeometry(53, 48, 24),
-      new THREE.MeshBasicMaterial({ map: sky, color: '#eff2ff', side: THREE.BackSide, depthWrite: false, toneMapped: false }));
+    scene.environmentIntensity = .42;
+    const backdrop = new THREE.Mesh(new THREE.SphereGeometry(60, 48, 24),
+      new THREE.MeshBasicMaterial({ map: sky, color: '#dfe9ff', side: THREE.BackSide, depthWrite: false, toneMapped: false, fog: false }));
     backdrop.rotation.y = 1.1;
     backdrop.renderOrder = -10;
     scene.add(backdrop);
   });
 
-  const moon = new THREE.DirectionalLight('#d8ebff', 1.48);
-  moon.position.set(-9, 17, -3);
-  moon.castShadow = true;
-  moon.shadow.mapSize.set(2048, 2048);
-  Object.assign(moon.shadow.camera, { left: -16, right: 16, top: 13, bottom: -13, near: .1, far: 45 });
-  moon.shadow.normalBias = .026;
-  moon.shadow.bias = -.00018;
-  moon.shadow.radius = 2;
-  scene.add(moon, new THREE.HemisphereLight('#c0dbe9', '#a37757', 1.13));
+  // Key: cold dusk light coming through the glazed walls, cold rim on furniture.
+  const key = new THREE.DirectionalLight('#c2d9f5', 1.42);
+  key.position.set(-8, 15, -9);
+  key.castShadow = true;
+  key.shadow.mapSize.set(shadowSize, shadowSize);
+  Object.assign(key.shadow.camera, { left: -17, right: 17, top: 14, bottom: -14, near: .1, far: 48 });
+  key.shadow.normalBias = .026;
+  key.shadow.bias = -.00018;
+  key.shadow.radius = mobile ? 1.5 : 2.5;
+  // Fill: sky bounce cools the ceiling, warm floor bounce lifts the undersides.
+  const hemi = new THREE.HemisphereLight('#a8c8e6', '#7a5638', 1);
+  scene.add(key, hemi);
 
-  for (const [x, y, z, power] of [[-5.6, 2.1, -3, 30], [1.5, 2.45, -3, 24], [6.7, 2.45, -3.2, 24], [1, 2.7, 3, 14]]) {
-    const lamp = new THREE.PointLight('#ffbf77', power, 9);
+  // Warm interior pools. Intensities are candela; kept low enough to avoid clipping the stone floor.
+  const lampSpecs = [
+    [-5.6, 2.12, -2.7, 14], [1.4, 2.5, -2.9, 12], [6.8, 2.5, -3.1, 12],
+    [1, 2.72, 3.1, 8], [8.5, 2.63, 4.35, 8],
+  ];
+  const lamps = lampSpecs.map(([x, y, z, power]) => {
+    const lamp = new THREE.PointLight('#ffc47d', power, 8.5, 2);
     lamp.position.set(x, y, z);
+    lamp.userData.base = power;
     scene.add(lamp);
+    return lamp;
+  });
+
+  // Focused accents over the meeting table and the open desks (no extra shadow maps).
+  const accentSpecs = [[-5.6, 3.02, -2.9, 34, .62], [4.4, 3.02, -3.3, 30, .58]];
+  const accents = accentSpecs.map(([x, y, z, power, angle]) => {
+    const spot = new THREE.SpotLight('#ffd2a1', power, 11, angle, .86, 1.5);
+    spot.position.set(x, y, z);
+    spot.target.position.set(x, 0, z);
+    spot.userData.base = power;
+    scene.add(spot, spot.target);
+    return spot;
+  });
+
+  const glowMap = glowTexture();
+  const glows = [];
+  function addGlow(x, y, z, width, height, opacity = .42) {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowMap, color: '#ffd9a6', transparent: true, opacity,
+      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+    }));
+    sprite.position.set(x, y, z);
+    sprite.scale.set(width, height, 1);
+    scene.add(sprite);
+    glows.push({ sprite, base: opacity });
   }
+  // Ceiling strip halos, matching the recessed fixtures in office.js.
+  for (const z of [-3.1, .25, 3.9]) {
+    for (const x of [-6, -1.8, 2.4, 6.6]) addGlow(x, 3.055, z, 2.6, .44, .27);
+  }
+  for (const [x, z] of [[1.61, -4.13], [7.61, -4.13], [1.61, -1.88], [7.61, -1.88]]) addGlow(x, 1.2, z, .2, .16, .18);
+
+  const interior = [
+    ...lamps.map(lamp => ({ object: lamp, base: lamp.userData.base })),
+    ...accents.map(spot => ({ object: spot, base: spot.userData.base })),
+  ];
+  const registered = [];
+  let interiorTarget = 1, interiorLevel = 1;
+
+  return {
+    key, hemi, lamps, accents, glows,
+    setInterior(on) { interiorTarget = on ? 1 : 0; },
+    registerInteriorGlow(entry) { registered.push(entry); },
+    get lightsOn() { return interiorTarget > .5; },
+    // Smoothly fades the local lighting, so the switch and any future time-of-day fade share one path.
+    update(seconds) {
+      interiorLevel = THREE.MathUtils.damp(interiorLevel, interiorTarget, 9, seconds);
+      for (const { object, base } of interior) object.intensity = base * interiorLevel;
+      for (const { sprite, base } of glows) sprite.material.opacity = base * interiorLevel;
+      for (const { material, on, off } of registered) {
+        material.color.copy(off).lerp(on, interiorLevel);
+      }
+    },
+  };
 }

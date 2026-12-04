@@ -5,7 +5,7 @@ import { makeFinishes } from './finishes.js';
 
 const material = (color, options) => new THREE.MeshStandardMaterial({ color, roughness: .82, ...options });
 const surfaces = {
-  floor: new THREE.MeshPhysicalMaterial({ roughness: .47, clearcoat: .32, clearcoatRoughness: .34 }),
+  floor: new THREE.MeshPhysicalMaterial({ color: '#d2cdc3', roughness: .5, clearcoat: .32, clearcoatRoughness: .34, envMapIntensity: .7 }),
   base: material('#343d41', { metalness: .26, roughness: .54 }), trim: material('#9a8064', { metalness: .65, roughness: .35 }),
   meeting: material('#727b68'), carpet: material('#788480'), wall: material('#b3a692', { roughness: .6 }),
   frame: material('#303d40', { metalness: .68, roughness: .34 }),
@@ -163,7 +163,10 @@ function buildBuilding(scene) {
   const plaster = material('#d5cfbf');
   const concrete = material('#a49c8d');
   const liftSteel = material('#8d959b', { metalness: .65, roughness: .4 });
-  const windowGlass = new THREE.MeshBasicMaterial({ color: '#a5c5df', transparent: true, opacity: .13, depthWrite: false });
+  const windowGlass = new THREE.MeshPhysicalMaterial({
+    color: '#a9cbe4', transparent: true, opacity: .16, depthWrite: false, side: THREE.DoubleSide,
+    metalness: 0, roughness: .06, clearcoat: 1, clearcoatRoughness: .06, envMapIntensity: 1.15,
+  });
   const ceilingLight = new THREE.MeshBasicMaterial({ color: '#fff0d4', toneMapped: false });
   slab(building, floor, plaster, height, .16);
 
@@ -207,20 +210,122 @@ function buildBuilding(scene) {
     }
   }
 
-  const tower = material('#45576d', { roughness: .93 });
-  const litFloors = new THREE.MeshBasicMaterial({ color: '#b8a183' });
-  for (let i = 0; i < 12; i++) {
-    const x = -20 + i * 3.7, z = -15 - i % 3 * 4.4;
-    const width = 2.3 + i % 3 * .49, top = .3 + i % 5 * .8;
-    box(building, tower, x, (top - 12) / 2, z, width, top + 12, 2.6);
-    for (let y = top - .65; y > -4.5; y -= .74) {
-      box(building, litFloors, x, y, z + 1.31, width * .72, .06, .02);
-    }
-  }
+  const city = buildCity(building);
 
   // The existing interior lights model the shadows inside, without a roof shadow over the whole floor.
   building.traverse(object => { object.castShadow = false; });
+  building.userData.city = city;
+  building.userData.interiorGlow = {
+    material: ceilingLight,
+    on: new THREE.Color('#fff0d4'),
+    off: new THREE.Color('#464b46'),
+  };
   return building;
+}
+
+// A layered skyline behind the glazed walls. Everything is instanced: one draw
+// call for tower bodies, one for the lit window grid, one for the far silhouettes.
+function buildCity(parent) {
+  let seed = 42893;
+  const random = () => ((seed = (1664525 * seed + 1013904223) >>> 0) / 4294967296);
+  const specs = [];
+  // Near and mid towers on the south and east sides, where the glazed walls face.
+  for (let i = 0; i < 15; i++) {
+    const width = 2 + random() * 2.4, depth = 2 + random() * 2;
+    specs.push({
+      x: -30 + i * 4.6 + (random() - .5) * 2, z: -9 - random() * 9.5,
+      width, depth, top: -.6 + random() * 7.4, facing: 'z', detail: true,
+    });
+  }
+  for (let i = 0; i < 11; i++) {
+    const width = 2 + random() * 2.2, depth = 2 + random() * 2;
+    specs.push({
+      x: 14.5 + random() * 9, z: -19 + i * 3.7 + (random() - .5) * 1.8,
+      width, depth, top: -.8 + random() * 7.6, facing: 'x', detail: true,
+    });
+  }
+  // Far silhouettes: bigger, fainter blocks that give the skyline depth.
+  for (let i = 0; i < 14; i++) {
+    const angle = -1.35 + i * .2;
+    const radius = 32 + random() * 14;
+    specs.push({
+      x: Math.sin(angle) * radius, z: -Math.cos(angle) * radius,
+      width: 4 + random() * 5, depth: 4 + random() * 4,
+      top: -1 + random() * 13, facing: 'z', detail: false,
+    });
+  }
+
+  const bodies = specs.map(() => null);
+  const windows = [];
+  const beacons = [];
+  const palette = [new THREE.Color('#ffd39a'), new THREE.Color('#ffc078'), new THREE.Color('#a9cdf0'), new THREE.Color('#d8e8ff')];
+  specs.forEach((spec, index) => {
+    bodies[index] = spec;
+    if (!spec.detail) return;
+    const rows = Math.floor((spec.top + 4.4) / .55);
+    const columns = Math.floor((spec.facing === 'z' ? spec.width : spec.depth) / .46) - 1;
+    for (let row = 1; row < rows; row++) {
+      for (let column = 0; column < columns; column++) {
+        const lit = random();
+        const color = lit < .56 ? palette[random() < .72 ? 0 : 1]
+          : lit < .78 ? palette[random() < .65 ? 2 : 3]
+          : new THREE.Color('#15212b');
+        const offset = (column - (columns - 1) / 2) * .46;
+        windows.push({
+          x: spec.facing === 'z' ? spec.x + offset : spec.x - spec.width / 2 - .02,
+          y: -4 + row * .55,
+          z: spec.facing === 'z' ? spec.z + spec.depth / 2 + .025 : spec.z + offset,
+          facing: spec.facing, color,
+        });
+      }
+    }
+    beacons.push({ x: spec.x, y: spec.top + .3, z: spec.z });
+  });
+
+  const bodyMaterial = new THREE.MeshStandardMaterial({ color: '#2c3c4a', roughness: .92, metalness: .06 });
+  const bodyMesh = new THREE.InstancedMesh(boxGeometry, bodyMaterial, specs.length);
+  const dummy = new THREE.Object3D();
+  const shade = new THREE.Color();
+  specs.forEach((spec, index) => {
+    dummy.position.set(spec.x, (spec.top - 9) / 2, spec.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(spec.width, spec.top + 9, spec.depth);
+    dummy.updateMatrix();
+    bodyMesh.setMatrixAt(index, dummy.matrix);
+    const dark = random() * .12;
+    bodyMesh.setColorAt(index, shade.setRGB(.9 - dark, .94 - dark, 1 - dark));
+  });
+  bodyMesh.instanceMatrix.needsUpdate = true;
+  if (bodyMesh.instanceColor) bodyMesh.instanceColor.needsUpdate = true;
+  parent.add(bodyMesh);
+
+  const windowMaterial = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false, fog: true });
+  const windowMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, .035), windowMaterial, windows.length);
+  windows.forEach((spec, index) => {
+    dummy.position.set(spec.x, spec.y, spec.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(spec.facing === 'z' ? .25 : .035, .13, spec.facing === 'z' ? .035 : .25);
+    dummy.updateMatrix();
+    windowMesh.setMatrixAt(index, dummy.matrix);
+    windowMesh.setColorAt(index, spec.color);
+  });
+  windowMesh.instanceMatrix.needsUpdate = true;
+  if (windowMesh.instanceColor) windowMesh.instanceColor.needsUpdate = true;
+  parent.add(windowMesh);
+
+  const beaconMaterial = new THREE.MeshBasicMaterial({ color: '#ff5a4d', toneMapped: false, fog: true });
+  const beaconMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), beaconMaterial, beacons.length);
+  beacons.forEach((spec, index) => {
+    dummy.position.set(spec.x, spec.y, spec.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(.16, .16, .16);
+    dummy.updateMatrix();
+    beaconMesh.setMatrixAt(index, dummy.matrix);
+  });
+  beaconMesh.instanceMatrix.needsUpdate = true;
+  parent.add(beaconMesh);
+
+  return { bodies: bodyMesh, windows: windowMesh, windowMaterial, beacons: beaconMesh };
 }
 
 export function buildOffice(scene) {

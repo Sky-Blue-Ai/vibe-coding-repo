@@ -54,15 +54,21 @@ form.addEventListener('submit', event => {
 });
 
 function start(renderer, name) {
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 720;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, mobile ? 1.5 : 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.type = mobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.18;
+  renderer.toneMappingExposure = 1.0;
   renderer.domElement.setAttribute('aria-label', '三维办公室');
   renderer.domElement.tabIndex = 0;
   viewport.append(renderer.domElement);
+  // Cheap cinematic vignette; keeps the eye on the room without a post-processing pass.
+  const vignette = document.createElement('div');
+  vignette.setAttribute('aria-hidden', 'true');
+  vignette.style.cssText = 'position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 46%,transparent 40%,rgba(7,14,20,.2) 78%,rgba(5,10,15,.4) 100%)';
+  document.querySelector('#scene').append(vignette);
   renderer.domElement.focus({ preventScroll: true });
 
   const scene = new THREE.Scene();
@@ -118,13 +124,14 @@ function start(renderer, name) {
     orbit.update();
   }
 
-  addEveningLight(scene);
+  const lighting = addEveningLight(scene, { mobile });
 
   const { seatingTargets, building } = buildOffice(scene);
-  const zoneLayer = buildZones(scene);
+const zoneLayer = buildZones(scene);
   seatingTargets.push(...zoneLayer.seatingTargets);
   // 新增区域的隔断随主建筑一起在远景模式隐藏，家具和地签保留。
   building.add(zoneLayer.building);
+  lighting.registerInteriorGlow(building.userData.interiorGlow);
   const colors = ['#138d77', '#bc6a43', '#545ea7', '#97618e', '#376c98', '#a1702d'];
   const visitorColor = number => colors[(number - 1) % colors.length];
   let ownColor = colors[0];
@@ -405,9 +412,30 @@ function start(renderer, name) {
   }
 
   let last = 0;
+  const debug = import.meta.env.DEV;
+  let debugFrames = 0, debugSince = 0;
+  if (debug) {
+    window.__f11debug = () => ({
+      calls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+      geometries: renderer.info.memory.geometries,
+      textures: renderer.info.memory.textures,
+      dpr: renderer.getPixelRatio(),
+      lightsOn: lighting.lightsOn,
+    });
+  }
   renderer.setAnimationLoop(time => {
     const seconds = last ? Math.min((time - last) / 1000, .04) : 0;
     last = time;
+    if (debug) {
+      debugFrames++;
+      if (time - debugSince > 1000) {
+        window.__f11fps = Math.round(debugFrames * 1000 / (time - debugSince));
+        debugFrames = 0;
+        debugSince = time;
+      }
+    }
+    lighting.update(seconds);
     const x = position.x, z = position.z;
     walk(seconds);
     if (following) updateFollowCamera();
