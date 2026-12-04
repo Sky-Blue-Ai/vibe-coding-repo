@@ -312,14 +312,77 @@ export function addEveningLight(scene, { mobile = false } = {}) {
   scene.background = new THREE.Color('#1b2836');
   scene.fog = new THREE.Fog('#1e2c3a', 25, 84);
   const shadowSize = mobile ? 1024 : 2048;
+  const pendingSkyTint = new THREE.Color('#dfe9ff');
+  const nightBody = new THREE.Color('#2c3c4a'), dayBody = new THREE.Color('#93a3ae');
+  let backdropMaterial = null, city = null;
+  let interiorScale = 1, cityScale = 1, currentHour = 18;
+
+  // A second, transparent sky dome carries daylight; the dusk photo underneath
+  // stays visible at night, and stars fade in after dark.
+  const daySkyMap = plate(1024, 512, (ink, width, height) => {
+    const gradient = ink.createLinearGradient(0, 0, 0, height);
+    gradient.addColorStop(0, '#4d82bb');
+    gradient.addColorStop(.42, '#8fbfe5');
+    gradient.addColorStop(.58, '#eed9b9');
+    gradient.addColorStop(.68, '#c7d3d2');
+    gradient.addColorStop(1, '#8d9a9a');
+    ink.fillStyle = gradient;
+    ink.fillRect(0, 0, width, height);
+    const sun = ink.createRadialGradient(760, 190, 4, 760, 190, 170);
+    sun.addColorStop(0, '#fffdf2');
+    sun.addColorStop(.12, '#fff5d4');
+    sun.addColorStop(.48, '#ffe1a644');
+    sun.addColorStop(1, '#ffe1a600');
+    ink.fillStyle = sun;
+    ink.fillRect(560, 0, 440, 440);
+    ink.globalAlpha = .12;
+    ink.fillStyle = '#ffffff';
+    for (let i = 0; i < 24; i++) {
+      ink.beginPath();
+      ink.ellipse(80 + i * 43, 300 + Math.sin(i * 1.7) * 42, 70 + i % 4 * 16, 13 + i % 3 * 4, 0, 0, Math.PI * 2);
+      ink.fill();
+    }
+    ink.globalAlpha = 1;
+  });
+  const dayMaterial = new THREE.MeshBasicMaterial({
+    map: daySkyMap, color: '#ffffff', transparent: true, opacity: 0, side: THREE.BackSide,
+    depthWrite: false, toneMapped: false, fog: false,
+  });
+  const daySky = new THREE.Mesh(new THREE.SphereGeometry(59, 48, 24), dayMaterial);
+  daySky.name = 'sky-day';
+  daySky.rotation.y = 1.1;
+  daySky.renderOrder = -9;
+  scene.add(daySky);
+
+  const starPositions = new Float32Array(560 * 3);
+  let starSeed = 90211;
+  const starRandom = () => ((starSeed = (1664525 * starSeed + 1013904223) >>> 0) / 4294967296);
+  for (let i = 0; i < 560; i++) {
+    const angle = starRandom() * Math.PI * 2;
+    const y = .06 + starRandom() * .94;
+    const radius = Math.sqrt(1 - y * y) * 57;
+    starPositions[i * 3] = Math.cos(angle) * radius;
+    starPositions[i * 3 + 1] = y * 57;
+    starPositions[i * 3 + 2] = Math.sin(angle) * radius;
+  }
+  const starGeometry = new THREE.BufferGeometry();
+  starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+  const starMaterial = new THREE.PointsMaterial({
+    color: '#dbe8ff', size: .24, sizeAttenuation: true, transparent: true, opacity: 0,
+    depthWrite: false, toneMapped: false, fog: false, blending: THREE.AdditiveBlending,
+  });
+  const stars = new THREE.Points(starGeometry, starMaterial);
+  stars.renderOrder = -8;
+  scene.add(stars);
 
   new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'office-sky.jpg', sky => {
     sky.colorSpace = THREE.SRGBColorSpace;
     sky.mapping = THREE.EquirectangularReflectionMapping;
     scene.environment = sky;
     scene.environmentIntensity = .42;
-    const backdrop = new THREE.Mesh(new THREE.SphereGeometry(60, 48, 24),
-      new THREE.MeshBasicMaterial({ map: sky, color: '#dfe9ff', side: THREE.BackSide, depthWrite: false, toneMapped: false, fog: false }));
+    backdropMaterial = new THREE.MeshBasicMaterial({ map: sky, color: pendingSkyTint.clone(), side: THREE.BackSide, depthWrite: false, toneMapped: false, fog: false });
+    const backdrop = new THREE.Mesh(new THREE.SphereGeometry(60, 48, 24), backdropMaterial);
+    backdrop.name = 'sky-backdrop';
     backdrop.rotation.y = 1.1;
     backdrop.renderOrder = -10;
     scene.add(backdrop);
@@ -387,16 +450,110 @@ export function addEveningLight(scene, { mobile = false } = {}) {
   const registered = [];
   let interiorTarget = 1, interiorLevel = 1;
 
+  const tone = (hour, values) => ({
+    ...values,
+    hour,
+    key: new THREE.Color(values.key), position: new THREE.Vector3(...values.position),
+    hemiSky: new THREE.Color(values.hemiSky), hemiGround: new THREE.Color(values.hemiGround),
+    fog: new THREE.Color(values.fog), skyTint: new THREE.Color(values.skyTint), dayTint: new THREE.Color(values.dayTint),
+  });
+  const stops = [
+    tone(0, {
+      key: '#7fa8e0', keyIntensity: .82, position: [-6, 16, -4], hemiSky: '#54749d', hemiGround: '#382b23', hemiIntensity: .4,
+      fog: '#08111d', skyTint: '#6b88ad', daySky: 0, dayTint: '#8aa0ba', stars: .85, environment: .18, city: 1.18, interior: .95,
+    }),
+    tone(7, {
+      key: '#ffd2a6', keyIntensity: 1.75, position: [13, 10, -13], hemiSky: '#ffd9be', hemiGround: '#715743', hemiIntensity: .95,
+      fog: '#6b5e63', skyTint: '#ffd3b9', daySky: .55, dayTint: '#ffd9bb', stars: 0, environment: .48, city: .55, interior: .8,
+    }),
+    tone(12, {
+      key: '#fff6e6', keyIntensity: 2.15, position: [2, 21, -6], hemiSky: '#dcecff', hemiGround: '#8a7358', hemiIntensity: 1.15,
+      fog: '#9dabb8', skyTint: '#f2f8ff', daySky: 1, dayTint: '#ffffff', stars: 0, environment: .72, city: .3, interior: .55,
+    }),
+    tone(18, {
+      key: '#c2d9f5', keyIntensity: 1.42, position: [-8, 15, -9], hemiSky: '#a8c8e6', hemiGround: '#7a5638', hemiIntensity: 1,
+      fog: '#1e2c3a', skyTint: '#dfe9ff', daySky: 0, dayTint: '#ffffff', stars: 0, environment: .42, city: 1, interior: 1,
+    }),
+    tone(22, {
+      key: '#8fb4e8', keyIntensity: .88, position: [-4, 17, -2], hemiSky: '#4f7098', hemiGround: '#352821', hemiIntensity: .38,
+      fog: '#0a1420', skyTint: '#5f7ea4', daySky: 0, dayTint: '#ffffff', stars: .9, environment: .2, city: 1.18, interior: 1,
+    }),
+    tone(24, {
+      key: '#7fa8e0', keyIntensity: .82, position: [-6, 16, -4], hemiSky: '#54749d', hemiGround: '#382b23', hemiIntensity: .4,
+      fog: '#08111d', skyTint: '#6b88ad', daySky: 0, dayTint: '#8aa0ba', stars: .85, environment: .18, city: 1.18, interior: .95,
+    }),
+  ];
+
+  function sample(hour) {
+    let a = stops[0], b = stops[stops.length - 1];
+    for (let i = 0; i < stops.length - 1; i++) {
+      if (hour >= stops[i].hour && hour <= stops[i + 1].hour) { a = stops[i]; b = stops[i + 1]; break; }
+    }
+    const t = b.hour === a.hour ? 0 : (hour - a.hour) / (b.hour - a.hour);
+    const lerp = (x, y) => x + (y - x) * t;
+    return {
+      key: a.key.clone().lerp(b.key, t),
+      position: a.position.clone().lerp(b.position, t),
+      hemiSky: a.hemiSky.clone().lerp(b.hemiSky, t),
+      hemiGround: a.hemiGround.clone().lerp(b.hemiGround, t),
+      fog: a.fog.clone().lerp(b.fog, t),
+      skyTint: a.skyTint.clone().lerp(b.skyTint, t),
+      dayTint: a.dayTint.clone().lerp(b.dayTint, t),
+      keyIntensity: lerp(a.keyIntensity, b.keyIntensity),
+      hemiIntensity: lerp(a.hemiIntensity, b.hemiIntensity),
+      daySky: lerp(a.daySky, b.daySky),
+      stars: lerp(a.stars, b.stars),
+      environment: lerp(a.environment, b.environment),
+      city: lerp(a.city, b.city),
+      interior: lerp(a.interior, b.interior),
+    };
+  }
+
+  function applyTime(hour) {
+    currentHour = ((hour % 24) + 24) % 24;
+    const value = sample(currentHour);
+    key.color.copy(value.key);
+    key.intensity = value.keyIntensity;
+    key.position.copy(value.position);
+    hemi.color.copy(value.hemiSky);
+    hemi.groundColor.copy(value.hemiGround);
+    hemi.intensity = value.hemiIntensity;
+    scene.background.copy(value.fog);
+    scene.fog.color.copy(value.fog);
+    scene.environmentIntensity = value.environment;
+    pendingSkyTint.copy(value.skyTint);
+    if (backdropMaterial) backdropMaterial.color.copy(value.skyTint);
+    dayMaterial.color.copy(value.dayTint);
+    dayMaterial.opacity = value.daySky;
+    starMaterial.opacity = value.stars;
+    interiorScale = value.interior;
+    cityScale = value.city;
+    if (city) {
+      city.windowMaterial.color.setScalar(cityScale);
+      city.bodyMaterial.color.copy(nightBody).lerp(dayBody, value.daySky);
+    }
+  }
+
+  applyTime(18);
+
   return {
     key, hemi, lamps, accents, glows,
+    sky: { dayMaterial, daySky, starMaterial, get backdropMaterial() { return backdropMaterial; } },
     setInterior(on) { interiorTarget = on ? 1 : 0; },
     registerInteriorGlow(entry) { registered.push(entry); },
+    setCity(value) {
+      city = value;
+      city.windowMaterial.color.setScalar(cityScale);
+      city.bodyMaterial.color.copy(nightBody).lerp(dayBody, dayMaterial.opacity);
+    },
+    applyTime,
+    get hour() { return currentHour; },
     get lightsOn() { return interiorTarget > .5; },
-    // Smoothly fades the local lighting, so the switch and any future time-of-day fade share one path.
+    // Smoothly fades the local lighting, so the switch and time of day share one path.
     update(seconds) {
       interiorLevel = THREE.MathUtils.damp(interiorLevel, interiorTarget, 9, seconds);
-      for (const { object, base } of interior) object.intensity = base * interiorLevel;
-      for (const { sprite, base } of glows) sprite.material.opacity = base * interiorLevel;
+      for (const { object, base } of interior) object.intensity = base * interiorLevel * interiorScale;
+      for (const { sprite, base } of glows) sprite.material.opacity = base * interiorLevel * interiorScale;
       for (const { material, on, off } of registered) {
         material.color.copy(off).lerp(on, interiorLevel);
       }

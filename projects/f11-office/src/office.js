@@ -367,6 +367,151 @@ function meetingDetails(parent, rugMap) {
   }
 }
 
+// Local (session-only) interactables. Each returns a group to raycast plus the
+// animation/state handles the render loop drives.
+function coffeeMachine(parent) {
+  const group = new THREE.Group();
+  group.position.set(3.9, 0, 5.58);
+  parent.add(group);
+  box(group, surfaces.wood, 0, .425, 0, 1.02, .85, .4, true);
+  box(group, surfaces.trim, 0, .865, 0, 1.06, .04, .44, true);
+  box(group, surfaces.navy, 0, 1.16, .03, .54, .54, .36, true);
+  box(group, surfaces.chrome, 0, 1.39, -.12, .38, .09, .07, true);
+  box(group, surfaces.frame, 0, 1.47, .02, .42, .1, .18, true);
+  box(group, surfaces.led, -.15, 1.33, -.16, .05, .05, .012, true).castShadow = false;
+  box(group, decor.mustard, -.04, 1.33, -.16, .05, .05, .012, true).castShadow = false;
+  box(group, surfaces.frame, 0, .905, -.16, .44, .028, .14, true);
+  solid(group, mugGeometry, surfaces.white, -.18, .918, -.02);
+  solid(group, mugGeometry, surfaces.white, -.06, .918, -.02);
+
+  const cup = solid(group, cupGeometry, surfaces.white, 0, .963, -.16);
+  cup.scale.setScalar(.001);
+  const steam = [];
+  for (let i = 0; i < 4; i++) {
+    const puff = new THREE.Mesh(new THREE.SphereGeometry(.03, 7, 5), new THREE.MeshBasicMaterial({
+      color: '#ffe9cf', transparent: true, opacity: 0, depthWrite: false,
+      blending: THREE.AdditiveBlending, toneMapped: false,
+    }));
+    puff.visible = false;
+    group.add(puff);
+    steam.push(puff);
+  }
+
+  let active = false, phase = 0;
+  function start() {
+    active = true;
+    phase = 0;
+    cup.visible = true;
+    cup.scale.setScalar(.05);
+  }
+  function update(seconds) {
+    if (!active) return;
+    phase += seconds;
+    cup.scale.setScalar(Math.min(1, .05 + phase * 2.4));
+    steam.forEach((puff, index) => {
+      const rise = (phase * .75 + index * .26) % 1;
+      puff.visible = phase > .25 && phase < 2.2;
+      puff.position.set(Math.sin(phase * 3 + index) * .03, .99 + rise * .5, -.16 + Math.cos(phase * 2 + index) * .02);
+      puff.scale.setScalar(.55 + rise * .9);
+      puff.material.opacity = Math.max(0, .32 * (1 - rise));
+    });
+    if (phase > 2.3) {
+      active = false;
+      for (const puff of steam) puff.visible = false;
+      cup.scale.setScalar(1);
+    }
+  }
+  return { group, start, update };
+}
+
+function waterDispenser(parent) {
+  const group = new THREE.Group();
+  group.position.set(-2.7, 0, 5.6);
+  parent.add(group);
+  box(group, surfaces.white, 0, .53, 0, .42, 1.06, .4, true);
+  box(group, surfaces.trim, 0, 1.07, 0, .46, .045, .44, true);
+  box(group, surfaces.frame, 0, .9, -.21, .3, .035, .06, true);
+  box(group, surfaces.chrome, -.1, .82, -.23, .045, .07, .03, true);
+  box(group, surfaces.chrome, .1, .82, -.23, .045, .07, .03, true);
+  box(group, surfaces.frame, 0, .6975, -.23, .3, .03, .12, true);
+  const bottle = solid(group, new THREE.CylinderGeometry(.15, .14, .34, 16), surfaces.glass, 0, 1.27, 0);
+  bottle.castShadow = false;
+  solid(group, new THREE.CylinderGeometry(.128, .122, .28, 16), new THREE.MeshStandardMaterial({
+    color: '#7fb7c7', roughness: .25, metalness: .05, transparent: true, opacity: .8,
+  }), 0, 1.26, 0);
+  const cup = solid(group, cupGeometry, surfaces.white, 0, .75, -.23);
+  cup.scale.setScalar(.001);
+  const stream = solid(group, new THREE.CylinderGeometry(.009, .009, .17, 6), new THREE.MeshBasicMaterial({
+    color: '#bce6f0', transparent: true, opacity: .6, depthWrite: false, toneMapped: false,
+  }), 0, .86, -.23);
+  stream.castShadow = false;
+  stream.visible = false;
+
+  let active = false, phase = 0;
+  function start() {
+    active = true;
+    phase = 0;
+    cup.visible = true;
+    cup.scale.setScalar(.05);
+    stream.visible = true;
+  }
+  function update(seconds) {
+    if (!active) return;
+    phase += seconds;
+    cup.scale.setScalar(Math.min(1, .05 + phase * 2));
+    stream.visible = phase < 1.15;
+    stream.scale.y = .6 + Math.sin(phase * 30) * .18;
+    if (phase > 1.35) {
+      active = false;
+      stream.visible = false;
+      cup.scale.setScalar(1);
+    }
+  }
+  return { group, start, update };
+}
+
+function wallSwitch(parent) {
+  const group = new THREE.Group();
+  group.position.set(4.5, 1.28, 5.79);
+  parent.add(group);
+  box(group, surfaces.white, 0, 0, 0, .14, .2, .026, true);
+  const rocker = box(group, surfaces.chrome, 0, 0, -.02, .06, .105, .018, true);
+  rocker.rotation.x = -.16;
+  return { group, setOn(on) { rocker.rotation.x = on ? -.16 : .16; } };
+}
+
+function projectorScreen(parent) {
+  const group = new THREE.Group();
+  group.position.set(-2.23, 0, -2.95);
+  group.rotation.y = -Math.PI / 2;
+  parent.add(group);
+  box(group, surfaces.frame, 0, 2.63, 0, 1.92, .075, .1, true);
+  box(group, surfaces.frame, -.87, 2.57, .01, .1, .1, .14, true);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.82, 1.1), new THREE.MeshStandardMaterial({
+    color: '#e9e4d8', roughness: .78, metalness: .02, side: THREE.DoubleSide,
+  }));
+  screen.position.set(0, 2.52, .045);
+  screen.scale.y = .015;
+  group.add(screen);
+  const bar = box(group, surfaces.frame, 0, 2.52, .045, 1.86, .035, .05, true);
+  bar.visible = false;
+
+  let target = 0, progress = 0;
+  function toggle() {
+    target = target ? 0 : 1;
+    return target;
+  }
+  function update(seconds) {
+    if (Math.abs(progress - target) < .001) return;
+    progress = THREE.MathUtils.damp(progress, target, 5, seconds);
+    screen.scale.y = Math.max(.015, progress);
+    screen.position.y = 2.52 - .55 * progress;
+    bar.position.y = 2.52 - 1.1 * progress;
+    bar.visible = progress > .02;
+  }
+  return { group, toggle, update, get lowered() { return target === 1; } };
+}
+
 function floorLabel(parent, title, x, z, width, color) {
   const canvas = document.createElement('canvas');
   canvas.width = 768;
@@ -461,28 +606,28 @@ function buildCity(parent) {
   const random = () => ((seed = (1664525 * seed + 1013904223) >>> 0) / 4294967296);
   const specs = [];
   // Near and mid towers on the south and east sides, where the glazed walls face.
-  for (let i = 0; i < 15; i++) {
+  for (let i = 0; i < 13; i++) {
     const width = 2 + random() * 2.4, depth = 2 + random() * 2;
     specs.push({
-      x: -30 + i * 4.6 + (random() - .5) * 2, z: -9 - random() * 9.5,
-      width, depth, top: -.6 + random() * 7.4, facing: 'z', detail: true,
+      x: -30 + i * 5.2 + (random() - .5) * 2, z: -12 - random() * 10,
+      width, depth, top: -.4 + random() * 4.3, facing: 'z', detail: true,
     });
   }
-  for (let i = 0; i < 11; i++) {
+  for (let i = 0; i < 10; i++) {
     const width = 2 + random() * 2.2, depth = 2 + random() * 2;
     specs.push({
-      x: 14.5 + random() * 9, z: -19 + i * 3.7 + (random() - .5) * 1.8,
-      width, depth, top: -.8 + random() * 7.6, facing: 'x', detail: true,
+      x: 15.5 + random() * 9, z: -19 + i * 4 + (random() - .5) * 1.8,
+      width, depth, top: -.6 + random() * 5.1, facing: 'x', detail: true,
     });
   }
   // Far silhouettes: bigger, fainter blocks that give the skyline depth.
-  for (let i = 0; i < 14; i++) {
-    const angle = -1.35 + i * .2;
-    const radius = 32 + random() * 14;
+  for (let i = 0; i < 12; i++) {
+    const angle = -1.35 + i * .23;
+    const radius = 34 + random() * 14;
     specs.push({
       x: Math.sin(angle) * radius, z: -Math.cos(angle) * radius,
       width: 4 + random() * 5, depth: 4 + random() * 4,
-      top: -1 + random() * 13, facing: 'z', detail: false,
+      top: 0 + random() * 8, facing: 'z', detail: false,
     });
   }
 
@@ -556,7 +701,7 @@ function buildCity(parent) {
   beaconMesh.instanceMatrix.needsUpdate = true;
   parent.add(beaconMesh);
 
-  return { bodies: bodyMesh, windows: windowMesh, windowMaterial, beacons: beaconMesh };
+  return { bodies: bodyMesh, windows: windowMesh, windowMaterial, bodyMaterial, beacons: beaconMesh };
 }
 
 export function buildOffice(scene) {
@@ -633,10 +778,31 @@ export function buildOffice(scene) {
   bookshelf(scene, -1.1, 5.62);
   tallPlant(scene, 8.55, -5.4, 1.18);
   tallPlant(scene, -7.8, -3.95, .92);
+
+  // Local interactables: coffee machine, water cooler, light switch, projector screen.
+  const interactables = [];
+  function interactive(feature, id) {
+    feature.group.traverse(object => { object.userData.interact = id; });
+    interactables.push(feature.group);
+    return feature;
+  }
+  const coffee = interactive(coffeeMachine(scene), 'coffee');
+  const water = interactive(waterDispenser(scene), 'water');
+  const projector = interactive(projectorScreen(scene), 'screen');
+  const lightSwitch = interactive(wallSwitch(scene), 'lights');
+  const features = {
+    coffee, water, projector,
+    setSwitchOn: lightSwitch.setOn,
+    update(seconds) {
+      coffee.update(seconds);
+      water.update(seconds);
+      projector.update(seconds);
+    },
+  };
   floorLabel(scene, '悉尼歌剧院会议室', -5.9, .43, 4.1, '#e7dfc8');
   floorLabel(scene, '开放工位', 4, -.66, 3, '#efe2c9');
   floorLabel(scene, '走廊入口', 8.28, 4.62, 2.4, '#f3e7d2');
-  return { seatingTargets: seating, building: buildBuilding(scene) };
+  return { seatingTargets: seating, building: buildBuilding(scene), interactables, features };
 }
 
 export function buildAvatar(scene, { color = '#138d77', label } = {}) {

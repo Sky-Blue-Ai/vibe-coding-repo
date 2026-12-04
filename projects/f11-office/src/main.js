@@ -126,12 +126,72 @@ function start(renderer, name) {
 
   const lighting = addEveningLight(scene, { mobile });
 
-  const { seatingTargets, building } = buildOffice(scene);
-const zoneLayer = buildZones(scene);
+const { seatingTargets, building, interactables, features } = buildOffice(scene);
+  const zoneLayer = buildZones(scene);
   seatingTargets.push(...zoneLayer.seatingTargets);
   // 新增区域的隔断随主建筑一起在远景模式隐藏，家具和地签保留。
   building.add(zoneLayer.building);
   lighting.registerInteriorGlow(building.userData.interiorGlow);
+  lighting.setCity(building.userData.city);
+  features.setSwitchOn(true);
+  const interactionHint = document.createElement('p');
+  interactionHint.textContent = '物件互动仅本地 · 联机暂不同步';
+  interactionHint.style.cssText = 'margin:1px 0 0;font-size:10px;line-height:1.4;color:#7b6a4c';
+  document.querySelector('.scene-status').append(interactionHint);
+
+  // Time-of-day panel: slider, quick presets and a slow auto cycle.
+  const periodName = hour => (hour < 5 || hour >= 20) ? '夜晚'
+    : hour < 9 ? '早晨' : hour < 15 ? '正午' : hour < 20 ? '傍晚' : '夜晚';
+  const compact = window.innerWidth < 720;
+  const timePanel = document.createElement('div');
+  timePanel.setAttribute('aria-label', '时间控制');
+  timePanel.style.cssText = `position:absolute;left:${compact ? 10 : 20}px;bottom:${compact ? 10 : 20}px;display:grid;gap:6px;padding:9px 11px;border:1px solid #cbd9cc;border-radius:10px;background:#fafbf3f2;box-shadow:0 5px 18px #243c2310;color:#33423b;font-size:11px;backdrop-filter:blur(6px)`;
+  const timeHead = document.createElement('div');
+  timeHead.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px';
+  const timeLabel = document.createElement('span');
+  timeLabel.style.cssText = 'font-weight:600';
+  const autoButton = document.createElement('button');
+  autoButton.type = 'button';
+  autoButton.textContent = '自动';
+  autoButton.style.cssText = 'padding:2px 8px;border:1px solid #cbd9cc;border-radius:5px;background:#fff;font-size:10px';
+  timeHead.append(timeLabel, autoButton);
+  const timeSlider = document.createElement('input');
+  timeSlider.type = 'range';
+  timeSlider.min = '0';
+  timeSlider.max = '24';
+  timeSlider.step = '.25';
+  timeSlider.style.cssText = `width:${compact ? 176 : 208}px;margin:0;accent-color:#168673`;
+  timeSlider.setAttribute('aria-label', '一天中的时间');
+  const presets = document.createElement('div');
+  presets.style.cssText = 'display:flex;gap:4px';
+  let autoTime = false;
+
+  function setTime(hour) {
+    const value = ((hour % 24) + 24) % 24;
+    const minutes = Math.round(value * 60);
+    const hh = String(Math.floor(minutes / 60) % 24).padStart(2, '0');
+    const mm = String(minutes % 60).padStart(2, '0');
+    timeSlider.value = value;
+    timeLabel.textContent = `${hh}:${mm} · ${periodName(value)}`;
+    lighting.applyTime(value);
+  }
+  for (const [label, hour] of [['早晨', 7], ['正午', 12], ['傍晚', 18], ['夜晚', 22]]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.style.cssText = 'flex:1;padding:3px 0;border:1px solid #d3ddcf;border-radius:5px;background:#fff;font-size:10px';
+    button.addEventListener('click', () => setTime(hour));
+    presets.append(button);
+  }
+  autoButton.addEventListener('click', () => {
+    autoTime = !autoTime;
+    autoButton.style.background = autoTime ? '#168673' : '#fff';
+    autoButton.style.color = autoTime ? '#fff' : 'inherit';
+  });
+  timeSlider.addEventListener('input', () => setTime(Number(timeSlider.value)));
+  timePanel.append(timeHead, timeSlider, presets);
+  viewport.append(timePanel);
+  setTime(18);
   const colors = ['#138d77', '#bc6a43', '#545ea7', '#97618e', '#376c98', '#a1702d'];
   const visitorColor = number => colors[(number - 1) % colors.length];
   let ownColor = colors[0];
@@ -157,6 +217,28 @@ const zoneLayer = buildZones(scene);
   let route = [];
   let pendingSeat = null, seated = null, markerUntil = 0;
   let awaitingSeat = null, seatRequest = 0, noticeUntil = 0;
+  let interactionNotice = { text: '', until: 0 };
+
+  function notify(text) {
+    interactionNotice = { text, until: performance.now() + 1900 };
+  }
+
+  function activate(id) {
+    if (id === 'coffee') {
+      features.coffee.start();
+      notify('咖啡机 · 正在出咖啡');
+    } else if (id === 'water') {
+      features.water.start();
+      notify('饮水机 · 接水中');
+    } else if (id === 'screen') {
+      notify(features.projector.toggle() ? '投影幕 · 已降下' : '投影幕 · 已升起');
+    } else if (id === 'lights') {
+      const on = !lighting.lightsOn;
+      lighting.setInterior(on);
+      features.setSwitchOn(on);
+      notify(on ? '灯光 · 已打开' : '灯光 · 已关闭');
+    }
+  }
   const position = avatar.root.position;
   const direction = new THREE.Vector2();
   const forward = new THREE.Vector2();
@@ -271,6 +353,7 @@ const zoneLayer = buildZones(scene);
   }
 
   window.addEventListener('keydown', event => {
+    if (event.target instanceof HTMLInputElement) return;
     if (!motionKeys.has(event.code) || event.metaKey || event.ctrlKey || event.altKey) return;
     event.preventDefault();
     stand();
@@ -291,7 +374,11 @@ const zoneLayer = buildZones(scene);
     const rect = canvas.getBoundingClientRect();
     pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, 1 - (event.clientY - rect.top) / rect.height * 2);
     ray.setFromCamera(pointer, following ? followCamera : camera);
-    return ray.intersectObjects(seatingTargets, true)[0];
+    // Interactive props win over seats and ground so a click never both interacts and walks.
+    const interaction = ray.intersectObjects(interactables, true)[0];
+    if (interaction) return { ...interaction, kind: 'interact', action: interaction.object.userData.interact };
+    const seat = ray.intersectObjects(seatingTargets, true)[0];
+    return seat ? { ...seat, kind: 'seat' } : null;
   }
 
   canvas.addEventListener('pointerdown', event => {
@@ -325,6 +412,10 @@ const zoneLayer = buildZones(scene);
     if (dragged) return;
     const hit = aim(event);
     if (hit) {
+      if (hit.kind === 'interact') {
+        activate(hit.action);
+        return;
+      }
       sitAt(hit);
       return;
     }
@@ -422,7 +513,32 @@ const zoneLayer = buildZones(scene);
       textures: renderer.info.memory.textures,
       dpr: renderer.getPixelRatio(),
       lightsOn: lighting.lightsOn,
+      hour: lighting.hour,
+      screenLowered: features.projector.lowered,
     });
+    window.__f11setTime = setTime;
+    window.__f11scene = scene;
+    window.__f11sky = lighting.sky;
+    window.__f11features = features;
+    window.__f11project = (x, y, z) => {
+      const point = new THREE.Vector3(x, y, z).project(following ? followCamera : camera);
+      const rect = canvas.getBoundingClientRect();
+      return { x: rect.left + (point.x + 1) / 2 * rect.width, y: rect.top + (1 - point.y) / 2 * rect.height };
+    };
+    window.__f11aimAt = (x, y) => {
+      const hit = aim({ clientX: x, clientY: y });
+      const ground = ray.ray.intersectPlane(plane, worldPoint) ? [worldPoint.x, worldPoint.z] : null;
+      return { hit: hit ? { kind: hit.kind, action: hit.action, seats: hit.object.userData.seats?.map(seat => seat.id) } : null, ground };
+    };
+    window.__f11pointOf = id => {
+      if (id === 'screen') return [-2.23, 2.63, -2.95];
+      let point = null;
+      scene.traverse(object => {
+        if (point || object.userData.interact !== id) return;
+        point = new THREE.Box3().setFromObject(object).getCenter(new THREE.Vector3()).toArray();
+      });
+      return point;
+    };
   }
   renderer.setAnimationLoop(time => {
     const seconds = last ? Math.min((time - last) / 1000, .04) : 0;
@@ -435,7 +551,9 @@ const zoneLayer = buildZones(scene);
         debugSince = time;
       }
     }
+    if (autoTime) setTime(lighting.hour + seconds * .5);
     lighting.update(seconds);
+    features.update(seconds);
     const x = position.x, z = position.z;
     walk(seconds);
     if (following) updateFollowCamera();
@@ -463,8 +581,10 @@ const zoneLayer = buildZones(scene);
       marker.visible = performance.now() < markerUntil;
       destinationRing.scale.setScalar(1 + Math.sin(time / 140) * .12);
     }
-    const here = zoneLabelAt(position.x, position.z);
-    const message = performance.now() < noticeUntil ? '座位暂时不可用'
+const here = zoneLabelAt(position.x, position.z);
+    const now = performance.now();
+    const message = now < noticeUntil ? '座位暂时不可用'
+      : now < interactionNotice.until ? interactionNotice.text
       : seated ? '已坐下 · ' + seated.seat.label
       : awaitingSeat ? '正在确认座位'
       : pendingSeat ? '前往' + pendingSeat.seat.label
