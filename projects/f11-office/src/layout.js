@@ -183,12 +183,122 @@ export const zones = [
   pantryZone,
 ];
 
+// ── 天台 / 露台（第二场景） ─────────────────────────────
+// 与办公室各自独立的坐标空间：切换场景时，碰撞网格、座位、小地图和渲染对象
+// 都按场景重新生成，互不影响。数据仍然沿用 zone 契约，由 roof.js 构建几何。
+const rooftopFloor = [[-8, -5.5], [8, -5.5], [8, 5.5], [-8, 5.5]];
+
+export const rooftopDestinations = {
+  // 出生点放在楼梯间东侧，避免跟随相机退到楼梯间里面；留出完整跟随距离。
+  entry: { point: [2.8, 2.7], label: '天台入口' },
+  tables: { point: [0, .2], label: '露台餐桌' },
+  view: { point: [0, -3.1], label: '城市观景台' },
+};
+
+const rooftopTableSize = { width: 1.6, depth: .9 };
+const rooftopTables = [{ x: -3.55, z: .2 }, { x: 3.55, z: .2 }];
+// 环绕餐桌的四把椅子：north/south 沿 z 轴，west/east 用 axis:'x'。
+// facing 指向桌心，seatApproaches 会把接近点放在椅子背后（桌外）。
+const rooftopChairs = rooftopTables.flatMap((table, index) => [
+  { id: `roof-n-${index}`, x: table.x, z: table.z - 1.2, facing: 1, label: '露台餐椅', height: .48, style: 'patio' },
+  { id: `roof-s-${index}`, x: table.x, z: table.z + 1.2, facing: -1, label: '露台餐椅', height: .48, style: 'patio' },
+  { id: `roof-w-${index}`, x: table.x - 1.35, z: table.z, facing: 1, axis: 'x', label: '露台餐椅', height: .48, style: 'patio' },
+  { id: `roof-e-${index}`, x: table.x + 1.35, z: table.z, facing: -1, axis: 'x', label: '露台餐椅', height: .48, style: 'patio' },
+]);
+const rooftopBenchBody = { x: 0, z: -4.15, width: 2.6, depth: .6 };
+const rooftopBench = {
+  id: 'roof-bench', x: rooftopBenchBody.x, z: rooftopBenchBody.z,
+  facing: 1, label: '天台长椅', height: .5, style: 'bench',
+};
+const rooftopPlanters = [[-6.9, -4.5], [6.9, -4.5], [-6.9, 4.5], [6.9, 4.5]];
+// 南侧楼梯间：视觉上是一间小屋，碰撞盒挡住整块占地。
+const rooftopStair = { x: 0, z: 4.95, width: 3.0, depth: 1.0 };
+
+const rooftopSeats = [...rooftopChairs, rooftopBench];
+const rooftopObstacles = [
+  { ...rooftopStair },
+  ...rooftopTables.map(table => ({ ...table, ...rooftopTableSize })),
+  ...rooftopChairs.map(({ x, z }) => ({ x, z, width: .55, depth: .55 })),
+  { ...rooftopBenchBody },
+  ...rooftopPlanters.map(([x, z]) => ({ x, z, width: .9, depth: .9 })),
+];
+
+const rooftopZone = {
+  id: 'rooftop',
+  label: '天台 / 露台',
+  build: 'roof',
+  floor: rooftopFloor,
+  boundary: 'exterior',
+  // 女儿墙/栏杆与地面边线重合，碰撞由 boundary:exterior + walls 双重保证。
+  walls: rooftopFloor.map((start, index) => [start, rooftopFloor[(index + 1) % rooftopFloor.length]]),
+  areas: [
+    { id: 'roof-deck', polygon: [[-7.2, -4.9], [7.2, -4.9], [7.2, 3.2], [-7.2, 3.2]], fill: '#b9a07c' },
+    // 仅用于状态栏定位的三块区域，与小地图上的目的地一致（不参与碰撞/绘制）。
+    { id: 'roof-view', polygon: [[-7.5, -4.9], [7.5, -4.9], [7.5, -1.7], [-7.5, -1.7]], fill: null, label: rooftopDestinations.view.label },
+    { id: 'roof-tables', polygon: [[-7.5, -1.7], [7.5, -1.7], [7.5, 2.6], [-7.5, 2.6]], fill: null, label: rooftopDestinations.tables.label },
+    { id: 'roof-entry', polygon: [[-7.5, 2.6], [7.5, 2.6], [7.5, 4.9], [-7.5, 4.9]], fill: null, label: rooftopDestinations.entry.label },
+  ],
+  obstacles: rooftopObstacles,
+  seats: rooftopSeats,
+  map: { fill: '#ded0b6', stroke: '#b29a76' },
+  mapFurniture: [
+    { ...rooftopStair, color: '#8c7a63' },
+    ...rooftopTables.map(table => ({ ...table, ...rooftopTableSize, color: '#a8794f' })),
+    ...rooftopChairs.map(({ x, z }) => ({ x, z, width: .55, depth: .55, color: '#7b8b7d' })),
+    { ...rooftopBenchBody, color: '#8a6a4c' },
+    ...rooftopPlanters.map(([x, z]) => ({ x, z, width: .9, depth: .9, color: '#456f47' })),
+  ],
+};
+
+const rooftopZones = [rooftopZone];
+
+// roof.js 构建几何时读取的布局数据（座位/碰撞仍以 rooftopZone 为准）。
+export const rooftopLayout = {
+  floor: rooftopFloor,
+  tables: rooftopTables,
+  tableSize: rooftopTableSize,
+  chairs: rooftopChairs,
+  bench: rooftopBenchBody,
+  planters: rooftopPlanters,
+  stair: rooftopStair,
+};
+
+// 场景清单：每个场景有各自的 zones / destinations / 小地图包围盒与出生点。
+// office 保持默认导出，server 端与既有测试无需改动。
+export const sceneOrder = ['office', 'rooftop'];
+export const scenes = {
+  office: {
+    id: 'office',
+    label: '办公室',
+    zones,
+    destinations,
+    cameraFloor: officeFloor,
+    overview: { target: [.2, 0, 0], position: [.2, 27, 18] },
+    spawn: destinations.entry.point,
+    spawnYaw: -1.95,
+  },
+  rooftop: {
+    id: 'rooftop',
+    label: '天台',
+    zones: rooftopZones,
+    destinations: rooftopDestinations,
+    cameraFloor: rooftopFloor,
+    overview: { target: [0, 0, 0], position: [0, 26, 17] },
+    spawn: rooftopDestinations.entry.point,
+    // 出生在南侧楼梯间前，面向北边的露台（相机在身后）。
+    spawnYaw: Math.PI,
+  },
+};
+
 // 兼容旧接口：office.js 依赖这些具名导出。
 export const floor = officeFloor;
 export { meeting, workArea, meetingWalls };
 
-const allSeats = zones.flatMap(zone => zone.seats ?? []);
-export const seatsById = new Map(allSeats.map(seat => [seat.id, seat]));
+export function seatsIn(zoneList) {
+  return new Map(zoneList.flatMap(zone => zone.seats ?? []).map(seat => [seat.id, seat]));
+}
+
+export const seatsById = seatsIn(zones);
 
 // 座位接近点：默认沿 z 轴（facing 为 1 时面向 +z，从背后接近）。
 export function seatApproaches(seat) {
@@ -216,29 +326,38 @@ export function polygonArea(polygon) {
 }
 
 // 状态栏定位：优先匹配更小的内部区域（接待区/茶水间），再匹配装饰区域，
-// 最后回退到区域自身的标签。
-export function zoneLabelAt(x, z) {
+// 最后回退到区域自身的标签。传入场景自己的 zone 列表即可支持多场景。
+export function zoneLabelAtFor(zoneList, x, z, fallback = zoneList[0]?.label ?? '走廊') {
   const point = [x, z];
-  const interior = zones
+  const interior = zoneList
     .filter(zone => zone.boundary === 'interior' && inside(point, zone.floor))
     .sort((a, b) => polygonArea(a.floor) - polygonArea(b.floor));
   if (interior.length) return interior[0].label;
-  for (const zone of zones) {
+  for (const zone of zoneList) {
     for (const area of zone.areas ?? []) {
       if (area.label && inside(point, area.polygon)) return area.label;
     }
   }
-  return zones.find(zone => inside(point, zone.floor))?.label ?? '走廊';
+  return zoneList.find(zone => inside(point, zone.floor))?.label ?? fallback;
+}
+
+// 兼容旧接口：办公室状态栏定位。
+export function zoneLabelAt(x, z) {
+  return zoneLabelAtFor(zones, x, z);
 }
 
 // 小地图与寻路网格共用的平面包围盒。
-export function floorBounds(extra = 0) {
+export function boundsOf(zoneList, extra = 0) {
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  for (const zone of zones) {
+  for (const zone of zoneList) {
     for (const [x, z] of zone.floor) {
       minX = Math.min(minX, x); maxX = Math.max(maxX, x);
       minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
     }
   }
   return { minX: minX - extra, maxX: maxX + extra, minZ: minZ - extra, maxZ: maxZ + extra };
+}
+
+export function floorBounds(extra = 0) {
+  return boundsOf(zones, extra);
 }

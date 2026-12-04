@@ -34,8 +34,13 @@
       <button id="go-reception" type="button">去接待区</button>
       <button id="go-pantry" type="button">去茶水间</button>
     </div>
+    <div class="scene-tools" aria-label="场景切换">
+      <button id="scene-office" type="button" aria-pressed="true">办公室</button>
+      <button id="scene-rooftop" type="button" aria-pressed="false">天台</button>
+    </div>
+    <p id="scene-notice" class="scene-notice" role="status" hidden></p>
     <div class="map-card">
-      <span class="map-title">楼层小地图</span>
+      <span id="map-title" class="map-title">楼层小地图</span>
       <canvas id="map" width="340" height="210" aria-label="当前角色位置"></canvas>
     </div>
     <p id="error" class="error" hidden>当前浏览器无法启动 3D 视图。请在启用 WebGL 的浏览器中打开。</p>

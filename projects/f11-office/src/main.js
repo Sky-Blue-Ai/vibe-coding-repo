@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { destinations, floor, seatApproaches, seatsById, zoneLabelAt, zones } from './layout.js';
-import { canWalk, findPath } from './navigation.js';
+import { destinations, sceneOrder, scenes, seatApproaches, seatsIn, zoneLabelAtFor } from './layout.js';
+import { sceneNavigations } from './navigation.js';
 import { buildAvatar, buildOffice, poseAvatar } from './office.js';
 import { buildZones } from './zones.js';
+import { buildRoof } from './roof.js';
 import { connectOffice } from './multiplayer.js';
 import { cleanVisitorName, visitorNameLimit } from './visitor.js';
 import { periodName } from './props.js';
@@ -20,6 +21,12 @@ const zoneJumps = [
   [document.querySelector('#go-reception'), destinations.reception],
   [document.querySelector('#go-pantry'), destinations.pantry],
 ];
+const sceneButtons = {
+  office: document.querySelector('#scene-office'),
+  rooftop: document.querySelector('#scene-rooftop'),
+};
+const sceneNotice = document.querySelector('#scene-notice');
+const mapTitle = document.querySelector('#map-title');
 const form = document.querySelector('#visitor-form');
 const nameInput = document.querySelector('#visitor-name');
 const nameError = document.querySelector('#name-error');
@@ -72,7 +79,6 @@ function start(renderer, name) {
   document.querySelector('#scene').append(vignette);
   renderer.domElement.focus({ preventScroll: true });
 
-  const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 110);
   const followCamera = new THREE.PerspectiveCamera(78, 1, .06, 90);
   const orbit = new OrbitControls(camera, renderer.domElement);
@@ -83,13 +89,42 @@ function start(renderer, name) {
   const defaultYaw = -1.95, fixedPitch = -.25, eyeHeight = 1.65, followDistance = 2.5;
   let following = true, yaw = defaultYaw;
 
-  const cameraBounds = floor.map(([x, z], index) => {
-    const [nextX, nextZ] = floor[(index + 1) % floor.length];
-    const inward = new THREE.Vector2(z - nextZ, nextX - x).normalize();
-    return { inward, limit: inward.x * x + inward.y * z + .19 };
-  });
+  // ── 场景状态 ────────────────────────────────────────────
+  // 切换场景时重建 world 里的全部内容：几何体 / 碰撞网格 / 座位 / 小地图 / 角色；
+  // 天空与灯光装置常驻。办公室与天台的数据、寻路实例互不共享。
+  const noopFeatures = { update() {}, setSwitchOn() {} };
+  const colors = ['#138d77', '#bc6a43', '#545ea7', '#97618e', '#376c98', '#a1702d'];
+  const visitorColor = number => colors[(number - 1) % colors.length];
+  let ownColor = colors[0];
+  let sceneId = 'office';
+  // 常驻的 scene + 天空/灯光装置只创建一次；切换场景只重建 world 里的内容，
+  // 避免每次切换都重新生成天空、环境贴图与阴影贴图。
+  const scene = new THREE.Scene();
+  const world = new THREE.Group();
+  world.name = 'scene-world';
+  scene.add(world);
+  const lighting = addEveningLight(scene, { mobile });
+  let sceneDef = null, nav = null;
+  let building = null, decor = null, seatingTargets = [], interactables = [], features = noopFeatures;
+  let currentSeatsById = seatsIn(scenes.office.zones);
+  let cameraBounds = [];
+  let allWalls = [], interactableSet = new Set(), occluders = [];
+  let map = () => {};
+  let avatar = null, trail = null, marker = null, destinationRing = null;
+  let currentHour = 18, lightsOn = true, interiorGlowLevel = 1;
+  let route = [], pendingSeat = null, seated = null, awaitingSeat = null;
+  let markerUntil = 0, seatRequest = 0, noticeUntil = 0;
+  let interactionNotice = { text: '', until: 0 };
+  let network = null;
+  const position = new THREE.Vector3();
+  const pressed = new Set();
+  const peers = new Map();
+  const maxInteractDistance = 2.0;
+  const interactionCenters = new WeakMap();
+  const debug = import.meta.env.DEV;
 
   function updateFollowCamera() {
+    if (!avatar) return;
     const backX = -Math.sin(yaw), backZ = -Math.cos(yaw);
     let distance = followDistance;
     // The floor outline is convex, so each wall bounds the backward ray independently.
@@ -110,34 +145,22 @@ function start(renderer, name) {
   }
 
   function resetView() {
+    if (!sceneDef) return;
     orbit.enabled = !following;
     building.visible = following;
     if (following) {
-      yaw = seated ? avatar.body.rotation.y : defaultYaw;
+      yaw = seated ? avatar.body.rotation.y : sceneDef.spawnYaw;
       updateFollowCamera();
       return;
     }
     avatar.root.visible = true;
-    orbit.target.set(.2, 0, 0);
-    camera.position.set(.2, 27, 18);
+    const { target, position: eye } = sceneDef.overview;
+    orbit.target.set(target[0], target[1], target[2]);
+    camera.position.set(eye[0], eye[1], eye[2]);
     camera.zoom = 1;
     camera.updateProjectionMatrix();
     orbit.update();
   }
-
-  const lighting = addEveningLight(scene, { mobile });
-
-  const { seatingTargets, building, interactables, features, decor } = buildOffice(scene);
-  const zoneLayer = buildZones(scene);
-  seatingTargets.push(...zoneLayer.seatingTargets);
-  // 新增区域的隔断随主建筑一起在远景模式隐藏，家具和地签保留。
-  building.add(zoneLayer.building);
-  // 建筑与静态家具参与射线遮挡，避免隔着隔断点到另一侧的可互动物件。
-  const occluders = [building, decor];
-  const allWalls = zones.flatMap(zone => zone.walls ?? []);
-  const interactableSet = new Set(interactables);
-  const maxInteractDistance = 2.0;
-  const interactionCenters = new WeakMap();
 
   function interactRoot(object) {
     let root = object;
@@ -164,13 +187,144 @@ function start(renderer, name) {
       return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
     });
   }
-  lighting.registerInteriorGlow(building.userData.interiorGlow);
-  lighting.setCity(building.userData.city);
-  features.setSwitchOn(true);
+
+  // 释放旧场景的 GPU 资源；材质/几何体即使来自模块级共享对象，
+  // three 也会在下次渲染时按需重新上传。
+  function disposeScene(target) {
+    const textures = new Set();
+    target.traverse(object => {
+      if (object.geometry) object.geometry.dispose();
+      const materials = object.material
+        ? (Array.isArray(object.material) ? object.material : [object.material])
+        : [];
+      for (const material of materials) {
+        for (const key of ['map', 'emissiveMap', 'roughnessMap', 'metalnessMap', 'normalMap', 'alphaMap']) {
+          if (material[key]) textures.add(material[key].uuid);
+          material[key]?.dispose();
+        }
+        material.dispose();
+      }
+    });
+    if (debug) window.__f11lastDispose = { textures: textures.size };
+  }
+
   const interactionHint = document.createElement('p');
   interactionHint.textContent = '物件互动仅本地 · 联机暂不同步';
   interactionHint.style.cssText = 'margin:1px 0 0;font-size:10px;line-height:1.4;color:#7b6a4c';
   document.querySelector('.scene-status').append(interactionHint);
+
+  function updateSceneControls() {
+    const online = Boolean(network?.online);
+    for (const id of sceneOrder) {
+      const button = sceneButtons[id];
+      if (!button) continue;
+      button.disabled = online;
+      const active = id === sceneId;
+      button.classList.toggle('is-on', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+    sceneNotice.hidden = !online;
+    if (online) sceneNotice.textContent = '联机中暂不支持切换场景';
+    for (const [button] of zoneJumps) {
+      // 区域快捷入口是办公室的本地寻路，联机时也照常可用；
+      // 只有切到天台后（那里没有这些区域）才禁用。
+      if (button) button.disabled = sceneId !== 'office';
+    }
+    if (mapTitle) mapTitle.textContent = sceneId === 'office' ? '楼层小地图' : '天台小地图';
+    interactionHint.hidden = sceneId !== 'office';
+  }
+
+  function loadScene(id) {
+    sceneId = id;
+    sceneDef = scenes[id];
+    nav = sceneNavigations[id];
+    if (world.children.length) {
+      // 只释放上一个场景的世界对象；天空/灯光装置常驻，不随切换重建。
+      disposeScene(world);
+      world.clear();
+      peers.clear();
+    }
+
+    route = [];
+    pendingSeat = seated = awaitingSeat = null;
+    markerUntil = 0; seatRequest = 0; noticeUntil = 0;
+    interactionNotice = { text: '', until: 0 };
+    pressed.clear();
+
+    if (id === 'office') {
+      const office = buildOffice(world);
+      building = office.building;
+      decor = office.decor;
+      seatingTargets = office.seatingTargets;
+      interactables = office.interactables;
+      features = office.features;
+      const zoneLayer = buildZones(world);
+      seatingTargets.push(...zoneLayer.seatingTargets);
+      // 新增区域的隔断随主建筑一起在远景模式隐藏，家具和地签保留。
+      building.add(zoneLayer.building);
+      lighting.setCity(building.userData.city);
+      lighting.setInterior(lightsOn);
+      features.setSwitchOn(lightsOn);
+      interiorGlowLevel = lightsOn ? 1 : 0;
+    } else {
+      const roof = buildRoof(world);
+      building = roof.building;
+      decor = roof.decor;
+      seatingTargets = roof.seatingTargets;
+      interactables = roof.interactables;
+      features = roof.features;
+      lighting.setCity(roof.city);
+    }
+
+    // 办公室专用的吊灯/射灯/光晕只属于办公室；天台用 roof.js 自己的点光源。
+    const officeLighting = id === 'office';
+    for (const lamp of lighting.lamps) lamp.visible = officeLighting;
+    for (const spot of lighting.accents) spot.visible = officeLighting;
+    for (const glow of lighting.glows) glow.sprite.visible = officeLighting;
+
+    // 建筑与静态家具参与射线遮挡，避免隔着隔断点到另一侧的可互动物件。
+    occluders = [building, decor];
+    allWalls = sceneDef.zones.flatMap(zone => zone.walls ?? []);
+    interactableSet = new Set(interactables);
+    currentSeatsById = seatsIn(sceneDef.zones);
+    cameraBounds = sceneDef.cameraFloor.map(([x, z], index) => {
+      const [nextX, nextZ] = sceneDef.cameraFloor[(index + 1) % sceneDef.cameraFloor.length];
+      const inward = new THREE.Vector2(z - nextZ, nextX - x).normalize();
+      return { inward, limit: inward.x * x + inward.y * z + .19 };
+    });
+
+    avatar = buildAvatar(world, { color: ownColor, label: name });
+    position.set(sceneDef.spawn[0], 0, sceneDef.spawn[1]);
+    avatar.root.position.copy(position);
+    yaw = sceneDef.spawnYaw;
+    avatar.body.rotation.y = yaw;
+
+    trail = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: '#43d4ad', dashSize: .18, gapSize: .15 }));
+    trail.visible = false;
+    trail.frustumCulled = false;
+    world.add(trail);
+    marker = new THREE.Group();
+    destinationRing = new THREE.Mesh(new THREE.RingGeometry(.35, .44, 40),
+      new THREE.MeshBasicMaterial({ color: '#43d4ad', side: THREE.DoubleSide }));
+    const markerCenter = new THREE.Mesh(new THREE.CircleGeometry(.10, 20),
+      new THREE.MeshBasicMaterial({ color: '#43d4ad', side: THREE.DoubleSide }));
+    marker.add(destinationRing, markerCenter);
+    marker.rotation.x = -Math.PI / 2;
+    marker.visible = false;
+    world.add(marker);
+
+    map = createMap(sceneDef);
+    if (debug) {
+      window.__f11scene = scene;
+      window.__f11sky = lighting.sky;
+      window.__f11features = features;
+      window.__f11sceneId = () => sceneId;
+      window.__f11switchScene = loadScene;
+    }
+    resetView();
+    updateRoute();
+    updateSceneControls();
+  }
 
   // Time-of-day panel: slider, quick presets and a slow auto cycle.
   const timePanel = document.createElement('div');
@@ -220,7 +374,8 @@ function start(renderer, name) {
       shownMinutes = minutes;
       timeLabel.textContent = `${hh}:${mm} · ${periodName(value)}`;
     }
-    lighting.applyTime(value);
+    currentHour = value;
+    if (lighting) lighting.applyTime(currentHour);
   }
   for (const [label, hour] of [['早晨', 7], ['正午', 12], ['傍晚', 18], ['夜晚', 22]]) {
     const button = document.createElement('button');
@@ -240,32 +395,7 @@ function start(renderer, name) {
   timePanel.append(timeHead, timeSlider, presets);
   viewport.append(timePanel);
   setTime(18);
-  const colors = ['#138d77', '#bc6a43', '#545ea7', '#97618e', '#376c98', '#a1702d'];
-  const visitorColor = number => colors[(number - 1) % colors.length];
-  let ownColor = colors[0];
-  const avatar = buildAvatar(scene, { color: ownColor, label: name });
-  avatar.root.position.set(destinations.entry.point[0], 0, destinations.entry.point[1]);
-  avatar.body.rotation.y = yaw;
-
-  const trail = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: '#43d4ad', dashSize: .18, gapSize: .15 }));
-  trail.visible = false;
-  trail.frustumCulled = false;
-  scene.add(trail);
-  const marker = new THREE.Group();
-  const destinationRing = new THREE.Mesh(new THREE.RingGeometry(.35, .44, 40),
-    new THREE.MeshBasicMaterial({ color: '#43d4ad', side: THREE.DoubleSide }));
-  const markerCenter = new THREE.Mesh(new THREE.CircleGeometry(.10, 20),
-    new THREE.MeshBasicMaterial({ color: '#43d4ad', side: THREE.DoubleSide }));
-  marker.add(destinationRing, markerCenter);
-  marker.rotation.x = -Math.PI / 2;
-  marker.visible = false;
-  scene.add(marker);
-
-  const map = createMap();
-  let route = [];
-  let pendingSeat = null, seated = null, markerUntil = 0;
-  let awaitingSeat = null, seatRequest = 0, noticeUntil = 0;
-  let interactionNotice = { text: '', until: 0 };
+  loadScene('office');
 
   function notify(text) {
     interactionNotice = { text, until: performance.now() + 1900 };
@@ -281,16 +411,14 @@ function start(renderer, name) {
     } else if (id === 'screen') {
       notify(features.projector.toggle() ? '投影幕 · 已降下' : '投影幕 · 已升起');
     } else if (id === 'lights') {
-      const on = !lighting.lightsOn;
-      lighting.setInterior(on);
-      features.setSwitchOn(on);
-      notify(on ? '灯光 · 已打开' : '灯光 · 已关闭');
+      lightsOn = !lightsOn;
+      lighting.setInterior(lightsOn);
+      features.setSwitchOn(lightsOn);
+      notify(lightsOn ? '灯光 · 已打开' : '灯光 · 已关闭');
     }
   }
-  const position = avatar.root.position;
   const direction = new THREE.Vector2();
   const forward = new THREE.Vector2();
-  const pressed = new Set();
   const motionKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']);
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const pointer = new THREE.Vector2();
@@ -302,13 +430,19 @@ function start(renderer, name) {
   const sightRay = new THREE.Raycaster();
   const eyePoint = new THREE.Vector3();
   const sightDirection = new THREE.Vector3();
-  const peers = new Map();
 
-  const network = connectOffice(name, {
+  network = connectOffice(name, {
     onStatus(message) {
       if (roomStatus.textContent !== message) roomStatus.textContent = message;
+      // 联机状态可能异步变化：随时刷新场景切换按钮的可用状态。
+      updateSceneControls();
     },
     onJoin(player) {
+      // 若在重连期间已经切到天台，联机成功后先回到办公室，避免坐标错位。
+      if (sceneId !== 'office') {
+        loadScene('office');
+        avatar.setColor(ownColor);
+      }
       route = [];
       pendingSeat = seated = awaitingSeat = null;
       marker.visible = false;
@@ -318,6 +452,7 @@ function start(renderer, name) {
       avatar.body.rotation.y = player.heading;
       if (following) updateFollowCamera();
       updateRoute();
+      updateSceneControls();
     },
     onPeers(players) {
       const present = new Set();
@@ -326,7 +461,7 @@ function start(renderer, name) {
         let peer = peers.get(id);
         if (!peer) {
           const color = visitorColor(player.number);
-          const character = buildAvatar(scene, { color, label: player.name });
+          const character = buildAvatar(world, { color, label: player.name });
           character.root.position.set(player.x, 0, player.z);
           character.body.rotation.y = player.heading;
           peer = { character, color, seatId: '', player };
@@ -380,7 +515,7 @@ function start(renderer, name) {
 
   function goTo(point, seat = null) {
     if (seat && seated?.seat === seat) return true;
-    const nextRoute = findPath(seated?.approach ?? [position.x, position.z], point);
+    const nextRoute = nav.findPath(seated?.approach ?? [position.x, position.z], point);
     if (!nextRoute.length) return false;
     stand();
     pressed.clear();
@@ -516,7 +651,19 @@ function start(renderer, name) {
   });
   reset.addEventListener('click', resetView);
   for (const [button, destination] of zoneJumps) {
-    button?.addEventListener('click', () => goTo(destination.point));
+    button?.addEventListener('click', () => {
+      if (sceneId === 'office') goTo(destination.point);
+    });
+  }
+  for (const id of sceneOrder) {
+    sceneButtons[id]?.addEventListener('click', () => {
+      if (network?.online) {
+        sceneNotice.hidden = false;
+        sceneNotice.textContent = '联机中暂不支持切换场景';
+        return;
+      }
+      if (id !== sceneId) loadScene(id);
+    });
   }
   new ResizeObserver(resize).observe(viewport);
   resize();
@@ -540,8 +687,8 @@ function start(renderer, name) {
       if (following) forward.set(Math.sin(yaw), Math.cos(yaw));
       else forward.set(0, -1);
       direction.set(forward.x * z - forward.y * x, forward.y * z + forward.x * x).normalize().multiplyScalar(step);
-      if (!canWalk(position.x + direction.x, position.z)) direction.x = 0;
-      if (!canWalk(position.x + direction.x, position.z + direction.y)) direction.y = 0;
+      if (!nav.canWalk(position.x + direction.x, position.z)) direction.x = 0;
+      if (!nav.canWalk(position.x + direction.x, position.z + direction.y)) direction.y = 0;
       if (!direction.lengthSq() || !faceDirection(seconds)) return;
       position.x += direction.x;
       position.z += direction.y;
@@ -577,7 +724,6 @@ function start(renderer, name) {
 
   let last = 0;
   let autoAccum = 0;
-  const debug = import.meta.env.DEV;
   let debugFrames = 0, debugSince = 0;
   if (debug) {
     window.__f11debug = () => ({
@@ -588,9 +734,31 @@ function start(renderer, name) {
       dpr: renderer.getPixelRatio(),
       lightsOn: lighting.lightsOn,
       hour: lighting.hour,
-      screenLowered: features.projector.lowered,
+      screenLowered: features.projector?.lowered ?? false,
     });
     window.__f11setTime = setTime;
+    window.__f11textures = () => {
+      const textures = new Set();
+      scene.traverse(object => {
+        const materials = object.material ? (Array.isArray(object.material) ? object.material : [object.material]) : [];
+        for (const material of materials) {
+          for (const key of ['map', 'emissiveMap', 'roughnessMap', 'metalnessMap', 'normalMap', 'alphaMap']) {
+            if (material[key]) textures.add(material[key].uuid);
+          }
+        }
+      });
+      const worldTextures = new Set();
+      world.traverse(object => {
+        const materials = object.material ? (Array.isArray(object.material) ? object.material : [object.material]) : [];
+        for (const material of materials) {
+          for (const key of ['map', 'emissiveMap', 'roughnessMap', 'metalnessMap', 'normalMap', 'alphaMap']) {
+            if (material[key]) worldTextures.add(material[key].uuid);
+          }
+        }
+      });
+      if (scene.environment) textures.add(scene.environment.uuid);
+      return { sceneTextures: textures.size, worldTextures: worldTextures.size, rendererTextures: renderer.info.memory.textures, shadow: Boolean(lighting.key.shadow.map) };
+    };
     // DEV-only teleport for interaction/occlusion checks (no gameplay use).
     window.__f11teleport = (x, z) => {
       stand();
@@ -602,9 +770,6 @@ function start(renderer, name) {
       updateRoute();
       return [position.x, position.z];
     };
-    window.__f11scene = scene;
-    window.__f11sky = lighting.sky;
-    window.__f11features = features;
     window.__f11project = (x, y, z) => {
       const point = new THREE.Vector3(x, y, z).project(following ? followCamera : camera);
       const rect = canvas.getBoundingClientRect();
@@ -646,14 +811,23 @@ function start(renderer, name) {
       }
     } else autoAccum = 0;
     lighting.update(seconds);
+    // 办公室吊顶灯带材质随开关阻尼变化（常驻灯光不经过 registerInteriorGlow，
+    // 避免切换场景时累积旧材质）。
+    interiorGlowLevel = THREE.MathUtils.damp(interiorGlowLevel, lightsOn ? 1 : 0, 9, seconds);
+    if (sceneId === 'office' && building?.userData?.interiorGlow) {
+      const glow = building.userData.interiorGlow;
+      glow.material.color.copy(glow.off).lerp(glow.on, interiorGlowLevel);
+    }
     features.update(seconds);
     const x = position.x, z = position.z;
     walk(seconds);
+    // position 是稳定的逻辑坐标；avatar 在切换场景时会重建，逐帧同步即可。
+    avatar.root.position.set(position.x, 0, position.z);
     if (following) updateFollowCamera();
     else orbit.update();
     const distance = Math.hypot(x - position.x, z - position.z);
     poseAvatar(avatar, distance, seated?.seat, seconds);
-    if (!seated && !awaitingSeat) network.pose(position.x, position.z, avatar.body.rotation.y);
+    if (!seated && !awaitingSeat) network?.pose(position.x, position.z, avatar.body.rotation.y);
     for (const peer of peers.values()) {
       const { character, player } = peer;
       const current = character.root.position;
@@ -667,14 +841,14 @@ function start(renderer, name) {
       }
       const angle = player.heading - character.body.rotation.y;
       character.body.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * Math.min(seconds * 16, 1);
-      poseAvatar(character, Math.hypot(current.x - beforeX, current.z - beforeZ), seatsById.get(peer.seatId), seconds);
+      poseAvatar(character, Math.hypot(current.x - beforeX, current.z - beforeZ), currentSeatsById.get(peer.seatId), seconds);
     }
 
     if (marker.visible) {
       marker.visible = performance.now() < markerUntil;
       destinationRing.scale.setScalar(1 + Math.sin(time / 140) * .12);
     }
-    const here = zoneLabelAt(position.x, position.z);
+    const here = zoneLabelAtFor(sceneDef.zones, position.x, position.z);
     const now = performance.now();
     const message = now < noticeUntil ? '座位暂时不可用'
       : now < interactionNotice.until ? interactionNotice.text
@@ -688,15 +862,16 @@ function start(renderer, name) {
   });
 }
 
-function createMap() {
+function createMap(sceneDef) {
   const canvas = document.querySelector('#map');
   const context = canvas.getContext('2d');
   const backdrop = document.createElement('canvas');
   backdrop.width = canvas.width;
   backdrop.height = canvas.height;
   const ink = backdrop.getContext('2d');
+  const zones = sceneDef.zones;
 
-  // 按所有区域 floor 的包围盒等比缩放，新增区域无需再改投影。
+  // 按当前场景所有区域 floor 的包围盒等比缩放，切换场景时单独重建。
   const bounds = zones.reduce((box, zone) => {
     for (const [x, z] of zone.floor) {
       box.minX = Math.min(box.minX, x);
