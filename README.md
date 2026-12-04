@@ -110,14 +110,17 @@ npm run dev
 
 ### 联机服务地址
 
-客户端默认连接同源服务。静态托管或前后端分开部署时，可用两种方式指定：
+客户端默认连接同源服务。静态托管或前后端分开部署时，只能通过页面加载前设置全局变量来指定：
 
-- URL 参数：`.../projects/f11-office/?server=https://office.example.com`
-- 页面加载前设置全局变量：`window.F11_OFFICE_SERVER = 'wss://office.example.com'`
+```html
+<script>window.F11_OFFICE_SERVER = 'wss://office.example.com'</script>
+```
+
+把这段脚本放在 `projects/f11-office/index.html` 的 `<head>` 里（在入口 module 之前），或由部署平台注入。出于安全考虑，客户端**不读取 URL 参数**：`?server=` 会把访客昵称 POST 到任意地址，分享链接不应能改变联机服务地址。
 
 ### 部署取舍
 
-GitHub Pages 只能托管静态文件，无法运行 Node/WebSocket 服务。因此线上页面默认进入单人模式（状态栏显示「单人模式 · 正在重试连接」），3D 漫游、点击移动和坐下都可用。要在线联机，需要把 `projects/f11-office/server` 单独部署到支持 WebSocket 的平台（Render / Railway / Fly.io 等，Node 20+），再用上面的 `?server=` 指向该地址；`server/index.js` 也会托管同项目的 `dist/`，所以也可以把整个 f11-office 作为独立服务部署。
+GitHub Pages 只能托管静态文件，无法运行 Node/WebSocket 服务。因此线上页面默认进入单人模式（状态栏显示「单人模式 · 联机服务不可用」），3D 漫游、点击移动和坐下都可用。要在线联机，需要把 `projects/f11-office/server` 单独部署到支持 WebSocket 的平台（Render / Railway / Fly.io 等，Node 20+），再用 `window.F11_OFFICE_SERVER` 指向该地址；`server/index.js` 也会托管同项目的 `dist/`，所以也可以把整个 f11-office 作为独立服务部署。
 
 ## 如何更新内容
 
