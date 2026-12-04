@@ -122,24 +122,32 @@ test('reception partition blocks the direct crossing', () => {
   assertPathWalkable(start, path);
 });
 
-test('reception seats are arbitrated like office seats', () => {
-  const zone = zones.find(item => item.id === 'reception');
-  const seats = zone.seats;
-  assert.ok(seats.length >= 2 && seats.length <= 3);
-  const occupied = new Map();
+test('pantry is reachable from the entry and the reception', () => {
+  for (const start of [destinations.entry.point, destinations.reception.point]) {
+    const path = findPath(start, destinations.pantry.point);
+    assert.ok(path.length > 0, 'pantry must be reachable');
+    assertPathWalkable(start, path);
+  }
+  assert.equal(zoneLabelAt(...destinations.pantry.point), '茶水间');
+});
 
-  for (const seat of seats) {
-    const approaches = seatApproaches(seat).filter(point => canWalk(...point));
-    assert.ok(approaches.length > 0, `${seat.id} needs a walkable approach`);
-    const player = approaches[0];
-    const accepted = !occupied.has(seat.id)
-      && approaches.some(([x, z]) => Math.hypot(x - player[0], z - player[1]) < .4);
-    assert.equal(accepted, true, `${seat.id} should accept a nearby player`);
-    occupied.set(seat.id, 'player-a');
+test('seated zones are arbitrated like office seats', () => {
+  const occupied = new Set();
+  for (const zone of zones.filter(item => item.build === 'zones')) {
+    assert.ok(zone.seats.length >= 2, `${zone.id} needs at least two seats`);
+    for (const seat of zone.seats) {
+      const approaches = seatApproaches(seat).filter(point => canWalk(...point));
+      assert.ok(approaches.length > 0, `${seat.id} needs a walkable approach`);
+      const player = approaches[0];
+      const accepted = !occupied.has(seat.id)
+        && approaches.some(([x, z]) => Math.hypot(x - player[0], z - player[1]) < .4);
+      assert.equal(accepted, true, `${seat.id} should accept a nearby player`);
+      occupied.add(seat.id);
 
-    const tooFar = [player[0] + 2, player[1]];
-    const acceptedAgain = !occupied.has(seat.id)
-      && approaches.some(([x, z]) => Math.hypot(x - tooFar[0], z - tooFar[1]) < .4);
-    assert.equal(acceptedAgain, false, `${seat.id} must reject an occupied or distant request`);
+      const tooFar = [player[0] + 2, player[1]];
+      const acceptedAgain = !occupied.has(seat.id)
+        && approaches.some(([x, z]) => Math.hypot(x - tooFar[0], z - tooFar[1]) < .4);
+      assert.equal(acceptedAgain, false, `${seat.id} must reject an occupied or distant request`);
+    }
   }
 });

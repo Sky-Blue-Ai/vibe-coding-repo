@@ -22,6 +22,7 @@ export const destinations = {
   desks: { point: [5.4, -.65], label: '开放工位' },
   entry: { point: [7.9, 3.4], label: '走廊入口' },
   reception: { point: [7.2, 2.55], label: '接待区' },
+  pantry: { point: [-2.1, 4.0], label: '茶水间' },
 };
 
 export const desks = [1, 3, 5, 7].flatMap(x => [
@@ -91,6 +92,46 @@ const receptionZone = {
   ],
 };
 
+// ── 茶水间（会议室与走廊长椅之间） ───────────────────────────
+const pantryBar = { x: -2.15, z: 5.1, width: 2.3, depth: .5 };
+const pantryFridge = { x: -3.0, z: 3.0, width: .7, depth: .7 };
+const pantrySeats = [
+  { id: 'pantry-stool-0', x: -2.7, z: 4.5, facing: 1, label: '高脚凳', height: .75, style: 'stool' },
+  { id: 'pantry-stool-1', x: -1.6, z: 4.5, facing: 1, label: '高脚凳', height: .75, style: 'stool' },
+];
+
+const pantryZone = {
+  id: 'pantry',
+  label: '茶水间',
+  build: 'zones',
+  floor: [[-3.4, 2.7], [-.9, 2.7], [-.9, 5.45], [-3.4, 5.45]],
+  boundary: 'interior',
+  // 东侧整面留空，从中央走廊进入。
+  walls: [
+    [[-3.4, 2.7], [-3.4, 5.15]],
+    [[-3.4, 2.7], [-1.2, 2.7]],
+  ],
+  areas: [],
+  obstacles: [
+    { ...pantryBar },
+    { ...pantryFridge },
+    ...pantrySeats.map(({ x, z }) => ({ x, z, width: .55, depth: .55 })),
+  ],
+  seats: pantrySeats,
+  furniture: [
+    { kind: 'counter', ...pantryBar, height: 1.04 },
+    { kind: 'fridge', ...pantryFridge, height: 1.78 },
+  ],
+  labels: [{ text: '茶水间', x: -2.1, z: 3.25, width: 1.8, color: '#eef2e8' }],
+  destination: destinations.pantry,
+  map: { fill: '#dce6da', stroke: '#9db8a4' },
+  mapFurniture: [
+    { ...pantryBar, color: '#8f7a5f' },
+    { ...pantryFridge, color: '#8a9692' },
+    ...pantrySeats.map(({ x, z }) => ({ x, z, width: .55, depth: .55, color: '#6f8580' })),
+  ],
+};
+
 export const zones = [
   {
     id: 'office',
@@ -111,6 +152,7 @@ export const zones = [
     mapFurniture: desks.map(({ x, z }) => ({ x, z, width: 1.18, depth: .4, color: '#9c785c' })),
   },
   receptionZone,
+  pantryZone,
 ];
 
 // 兼容旧接口：office.js 依赖这些具名导出。

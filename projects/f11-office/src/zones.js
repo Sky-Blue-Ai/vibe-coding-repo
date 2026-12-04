@@ -15,12 +15,17 @@ const surfaces = {
   fabricDark: material('#6f8580', { roughness: .92 }),
   chrome: material('#9eaaaa', { metalness: .8, roughness: .27 }),
   cushion: material('#b7a289', { roughness: .9 }),
+  fridge: material('#e4e7e3', { metalness: .28, roughness: .34 }),
 };
 
 const boxGeometry = new THREE.BoxGeometry();
 const roundedGeometry = new RoundedBoxGeometry(1, 1, 1, 2, .08);
 const postGeometry = new THREE.CylinderGeometry(.04, .055, .42, 10);
 const baseGeometry = new THREE.CylinderGeometry(.27, .27, .045, 16);
+const stoolSeatGeometry = new THREE.CylinderGeometry(.22, .22, .09, 18);
+const stoolPostGeometry = new THREE.CylinderGeometry(.035, .035, .66, 10);
+const stoolBaseGeometry = new THREE.CylinderGeometry(.19, .21, .04, 16);
+const footrestGeometry = new THREE.TorusGeometry(.16, .014, 6, 18);
 
 function solid(parent, geometry, surface, x, y, z) {
   const mesh = new THREE.Mesh(geometry, surface);
@@ -93,6 +98,21 @@ function armchair(group) {
   }
 }
 
+function fridge(parent, { x, z, width, depth, height = 1.78 }) {
+  box(parent, surfaces.fridge, x, height / 2, z, width, height, depth, true);
+  box(parent, surfaces.frame, x, height * .58, z + depth / 2 + .005, width - .05, .012, .012);
+  box(parent, surfaces.chrome, x - width / 2 + .1, height * .66, z + depth / 2 + .03, .03, .44, .03, true);
+}
+
+// 面朝 +z 的高脚凳。
+function stool(group) {
+  solid(group, stoolBaseGeometry, surfaces.chrome, 0, .04, 0);
+  solid(group, stoolPostGeometry, surfaces.chrome, 0, .38, 0);
+  solid(group, stoolSeatGeometry, surfaces.cushion, 0, .72, 0);
+  const ring = solid(group, footrestGeometry, surfaces.chrome, 0, .3, 0);
+  ring.rotation.x = Math.PI / 2;
+}
+
 function floorLabel(parent, { text, x, z, width, color }) {
   const canvas = document.createElement('canvas');
   canvas.width = 768;
@@ -118,6 +138,7 @@ function buildSeat(scene, seat) {
   if (seat.facing === -1) group.rotation.y = Math.PI;
   scene.add(group);
   if (seat.style === 'armchair') armchair(group);
+  else if (seat.style === 'stool') stool(group);
   else deskChair(group);
   group.traverse(object => {
     if (object.isMesh) object.userData.seats = [seat];
@@ -140,6 +161,7 @@ export function buildZones(scene) {
     for (const wall of zone.walls ?? []) partition(building, wall);
     for (const item of zone.furniture ?? []) {
       if (item.kind === 'counter') counter(scene, item);
+      else if (item.kind === 'fridge') fridge(scene, item);
     }
     for (const seat of zone.seats ?? []) seatingTargets.push(buildSeat(scene, seat));
     for (const label of zone.labels ?? []) floorLabel(scene, label);
