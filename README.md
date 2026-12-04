@@ -8,7 +8,7 @@
 
 - **交互式学习地图**：11 个章节，覆盖从「认识 Vibe Coding」到「部署迭代维护」的完整路径
 - **标准开发工作流**：10 步 4 阶段（准备 → 视觉 → 开发 → 交付）的可复用建站流程
-- **项目实战**：4 个由易到难的实战项目（小游戏 → 全栈工具 → AI SaaS → Agent）
+- **项目实战**：工作台接入的第一个真实项目「f11-office · 办公室漫游」（Three.js 3D + Colyseus 联机），以及 4 个由易到难的实战练习（小游戏 → 全栈工具 → AI SaaS → Agent）
 - **Prompt 模板库**：6 个可直接复制使用的 AI 协作模板
 - **交付检查清单**：上线前逐项打勾，勾选进度自动保存在浏览器
 
@@ -35,6 +35,11 @@
 │   ├── modules.json            # 核心知识模块（卡片数据）
 │   ├── projects.json           # 项目实战卡片
 │   └── prompts.json            # Prompt 模板
+├── projects/f11-office/        # 第一个接入项目的源码与 Colyseus 服务端
+│   ├── src/                    # Three.js 场景、导航、多人联机客户端
+│   ├── server/                 # Express + Colyseus 房间服务
+│   └── public/                 # 场景贴图
+├── public/projects/f11-office/ # 上述项目的预构建产物（随根构建复制到 dist）
 └── .github/workflows/deploy-pages.yml   # CI：构建并部署到 Pages
 ```
 
@@ -63,10 +68,13 @@
     "color": "#e07a5f",
     "desc": "描述",
     "chips": ["标签1", "标签2"],
-    "prep": ["要做的准备（可空数组）"]
+    "prep": ["要做的准备（可空数组）"],
+    "href": "projects/f11-office/"
   }
 ]
 ```
+
+> `href` 可选。填写后会在这张项目卡上显示「打开 Demo ↗」按钮，链接相对站点根目录（构建时会自动加上 base 路径）。
 
 ### `content/prompts.json`
 
@@ -75,6 +83,41 @@
   { "title": "模板标题", "color": "#5fb87a", "prompt": "模板正文，【】为占位符" }
 ]
 ```
+
+## 接入的第一个项目：f11-office
+
+`projects/f11-office` 保存完整源码（Three.js 前端 + Express / Colyseus 服务端）。工作台上的入口在「06 项目实战」的第一张卡片：
+
+<https://sky-blue-ai.github.io/vibe-coding-repo/projects/f11-office/>
+
+### 本地启动（含多人联机）
+
+```bash
+cd projects/f11-office
+npm ci
+npm run dev
+```
+
+打开 <http://127.0.0.1:5173/>。`npm run dev` 用同一个 Node 进程同时启动 Vite（前端热更新）和 Colyseus 房间服务；多开几个浏览器标签即可互相看到角色。
+
+### 构建
+
+- `npm run build` → `projects/f11-office/dist`（base 为 `/`，供本地 `npm run preview` 使用）
+- `npm run preview` → <http://localhost:3000/>，同源静态页 + 联机服务
+- `npm run build:site` → 输出到工作台 `public/projects/f11-office/`（base 为 `/vibe-coding-repo/projects/f11-office/`，供 GitHub Pages 使用）
+
+> 工作台根目录的 CI 只执行根 `npm ci && npm run build`，不会构建子项目；修改 f11-office 后需要手动执行 `build:site` 并提交产物。
+
+### 联机服务地址
+
+客户端默认连接同源服务。静态托管或前后端分开部署时，可用两种方式指定：
+
+- URL 参数：`.../projects/f11-office/?server=https://office.example.com`
+- 页面加载前设置全局变量：`window.F11_OFFICE_SERVER = 'wss://office.example.com'`
+
+### 部署取舍
+
+GitHub Pages 只能托管静态文件，无法运行 Node/WebSocket 服务。因此线上页面默认进入单人模式（状态栏显示「单人模式 · 正在重试连接」），3D 漫游、点击移动和坐下都可用。要在线联机，需要把 `projects/f11-office/server` 单独部署到支持 WebSocket 的平台（Render / Railway / Fly.io 等，Node 20+），再用上面的 `?server=` 指向该地址；`server/index.js` 也会托管同项目的 `dist/`，所以也可以把整个 f11-office 作为独立服务部署。
 
 ## 如何更新内容
 

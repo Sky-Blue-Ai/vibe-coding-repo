@@ -1,0 +1,24 @@
+{
+  "name": "f11-office-demo",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "node server/index.js --dev",
+    "build": "vite build",
+    "build:site": "vite build --base /vibe-coding-repo/projects/f11-office/ --outDir ../../public/projects/f11-office --emptyOutDir",
+    "preview": "node server/index.js",
+    "start": "node server/index.js"
+  },
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@colyseus/core": "^0.18.30",
+    "@colyseus/schema": "^5.0.52",
+    "@colyseus/sdk": "^0.18.10",
+    "@colyseus/ws-transport": "^0.18.5",
+    "express": "^5.3.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.1"
+  }
+}

@@ -269,6 +269,11 @@ export default function App() {
                     <h3>{p.title}</h3><p>{p.desc}</p>
                     {p.chips?.map((c) => <span className="chip" key={c}>{c}</span>)}
                     {p.prep?.length > 0 && (<><p style={{ marginTop: 10 }}><b>要做的准备：</b></p><p>{p.prep.map((x) => '· ' + x).join('　')}</p></>)}
+                    {p.href && (
+                      <div style={{ marginTop: 14 }}>
+                        <a className="btn light" href={import.meta.env.BASE_URL + p.href} target="_blank" rel="noreferrer">打开 Demo ↗</a>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

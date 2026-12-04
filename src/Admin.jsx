@@ -82,7 +82,7 @@ export default function Admin({ onExit }) {
   const [busy, setBusy] = useState(false)
   const [rawFile, setRawFile] = useState('modules')
   const [rawJson, setRawJson] = useState('')
-  const [f, setF] = useState({ icon: '', title: '', summary: '', points: '', output: '', desc: '', color: COLORS[0], chips: '', prep: '', prompt: '' })
+  const [f, setF] = useState({ icon: '', title: '', summary: '', points: '', output: '', desc: '', color: COLORS[0], chips: '', prep: '', href: '', prompt: '' })
 
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
 
@@ -150,16 +150,19 @@ export default function Admin({ onExit }) {
   const addItem = () => {
     let it
     if (tab === 'modules') it = { icon: f.icon.trim(), title: f.title.trim(), summary: f.summary.trim(), points: f.points.split('\n').map(s => s.trim()).filter(Boolean), output: f.output.trim() }
-    else if (tab === 'projects') it = { title: f.title.trim(), color: f.color, desc: f.desc.trim(), chips: f.chips.split(/[,，]/).map(s => s.trim()).filter(Boolean), prep: f.prep.split('\n').map(s => s.trim()).filter(Boolean) }
+    else if (tab === 'projects') {
+      const href = f.href.trim()
+      it = { title: f.title.trim(), color: f.color, desc: f.desc.trim(), chips: f.chips.split(/[,，]/).map(s => s.trim()).filter(Boolean), prep: f.prep.split('\n').map(s => s.trim()).filter(Boolean), ...(href ? { href } : {}) }
+    }
     else it = { title: f.title.trim(), color: f.color, prompt: f.prompt.trim() }
     if (!it.title) { alert('请填标题'); return }
     upd(tab, [...data[tab], it])
-    setF({ ...f, title: '', summary: '', points: '', output: '', desc: '', chips: '', prep: '', prompt: '' })
+    setF({ ...f, title: '', summary: '', points: '', output: '', desc: '', chips: '', prep: '', href: '', prompt: '' })
     setPubMsg('已加入「' + it.title + '」，记得点发布')
   }
   const editItem = (i) => {
     const it = data[tab][i]
-    setF({ ...f, icon: it.icon || '', title: it.title, summary: it.summary || '', points: (it.points || []).join('\n'), output: it.output || '', desc: it.desc || '', color: it.color || COLORS[0], chips: (it.chips || []).join(', '), prep: (it.prep || []).join('\n'), prompt: it.prompt || '' })
+    setF({ ...f, icon: it.icon || '', title: it.title, summary: it.summary || '', points: (it.points || []).join('\n'), output: it.output || '', desc: it.desc || '', color: it.color || COLORS[0], chips: (it.chips || []).join(', '), prep: (it.prep || []).join('\n'), href: it.href || '', prompt: it.prompt || '' })
     upd(tab, data[tab].filter((_, j) => j !== i))
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -258,6 +261,7 @@ export default function Admin({ onExit }) {
             <label>描述</label><textarea value={f.desc} onChange={set('desc')} />
             <label>标签（逗号分隔）</label><input value={f.chips} onChange={set('chips')} placeholder="全栈, 3 天" />
             <label>要做的准备（每行一条，可空）</label><textarea value={f.prep} onChange={set('prep')} />
+            <label>运行地址（可选，相对站点根目录）</label><input value={f.href} onChange={set('href')} placeholder="projects/f11-office/" />
           </>)}
           {tab === 'prompts' && (<>
             <div className="arow">
