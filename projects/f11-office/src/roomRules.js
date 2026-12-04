@@ -56,17 +56,35 @@ export function spawnFallbacks(sceneId) {
   return points;
 }
 
+// 某个点是否已被同场景玩家占用（默认要求至少 .54m 间距）。
+export function occupiedInScene(sceneId, players = [], [x, z], minDistance = .54) {
+  return players.some(player => player
+    && (player.sceneId ?? 'office') === sceneId
+    && Math.hypot(player.x - x, player.z - z) < minDistance);
+}
+
 // 为指定场景挑一个出生点：可走、且与同场景其他玩家至少 .54m。
 // players 是玩家值数组（每项至少含 sceneId / x / z）。
+// 候选耗尽时返回 null，由调用方决定拒绝 join / 拒绝切换；不要回退到
+// scene.spawn——它可能不可走，也可能已被别人占用。
 export function spawnFor(sceneId, players = []) {
   const scene = scenes[sceneId];
   if (!scene) return null;
-  const sameScene = players.filter(player => player && (player.sceneId ?? 'office') === sceneId);
-  const taken = ([x, z]) => sameScene.every(player =>
-    Math.hypot(player.x - x, player.z - z) >= .54);
   const candidates = [...spawnCandidates(sceneId), ...spawnFallbacks(sceneId)];
-  return candidates.find(([x, z]) => canWalkInScene(sceneId, x, z) && taken([x, z]))
-    ?? scene.spawn;
+  return candidates.find(([x, z]) => canWalkInScene(sceneId, x, z)
+    && !occupiedInScene(sceneId, players, [x, z])) ?? null;
+}
+
+// join / switch-scene 共用的出生点解析：明确返回可用点或失败原因。
+// 这里补一道 canWalk + 占用断言，防止以后 spawnFor 的候选策略变化时
+// 把不可走或重叠的点直接写进房间状态。
+export function resolveSpawnFor(sceneId, players = [], reason = 'scene-unavailable') {
+  const spawn = spawnFor(sceneId, players);
+  if (!spawn || !canWalkInScene(sceneId, ...spawn)
+    || occupiedInScene(sceneId, players, spawn)) {
+    return { ok: false, reason };
+  }
+  return { ok: true, spawn };
 }
 
 // 座位仲裁：座位必须属于玩家所在场景，且玩家在某个可走的 approach 点 0.4m 内。
@@ -87,16 +105,22 @@ export function seatRequest({ sceneId, seatId, player, occupied }) {
   return { ok: true, seat, key, approach };
 }
 
-// 场景切换校验（不含出生点/座位副作用，便于单测）。
+// 场景切换准入（不含出生点/座位副作用，便于单测）。
+// unknown / same 是廉价拒绝，不占冷却；其余有效目标无论后续 spawn 成功与否，
+// 都会返回 attemptAt，调用方必须先记账再执行 spawnFor：scene-unwalkable
+// 失败同样计入冷却，避免被反复触发时每次都跑一遍候选扫描。
 export function sceneSwitchCheck({
-  targetSceneId, currentSceneId, lastSwitchedAt, now = Date.now(), cooldownMs = 800,
+  targetSceneId, currentSceneId, lastAttemptAt, lastSwitchedAt,
+  now = Date.now(), cooldownMs = 800,
 }) {
   if (!isSceneId(targetSceneId)) return { ok: false, reason: 'unknown-scene' };
   if (targetSceneId === currentSceneId) return { ok: false, reason: 'same-scene' };
-  if (lastSwitchedAt !== undefined && lastSwitchedAt !== null && now - lastSwitchedAt < cooldownMs) {
+  // lastSwitchedAt 是旧调用名，保留兼容；新代码用 lastAttemptAt。
+  const last = lastAttemptAt ?? lastSwitchedAt;
+  if (last !== undefined && last !== null && now - last < cooldownMs) {
     return { ok: false, reason: 'too-frequent' };
   }
-  return { ok: true, sceneId: targetSceneId };
+  return { ok: true, sceneId: targetSceneId, attemptAt: now };
 }
 
 export { isSceneId, sceneOrder, scenes };

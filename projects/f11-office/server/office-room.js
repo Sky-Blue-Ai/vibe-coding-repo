@@ -1,11 +1,11 @@
-import { Room } from '@colyseus/core';
+import { ErrorCode, Room, ServerError } from '@colyseus/core';
 import { schema, t } from '@colyseus/schema';
 import { isSceneId, scenes, sceneOrder } from '../src/layout.js';
 import {
   createInteractRateLimiter, nextInteractState, validateInteract,
 } from '../src/interact.js';
 import {
-  canWalkInScene, sceneStateDefaults, sceneSwitchCheck, seatKey, seatRequest, spawnFor,
+  canWalkInScene, resolveSpawnFor, sceneStateDefaults, sceneSwitchCheck, seatKey, seatRequest,
 } from '../src/roomRules.js';
 import { cleanVisitorName, visitorNameLimit } from '../src/visitor.js';
 
@@ -45,7 +45,8 @@ export class OfficeRoom extends Room {
   occupied = new Map();
   // sessionId -> 坐下前的场景本地坐标，站起时放回原处。
   approaches = new Map();
-  sceneSwitchAt = new Map();
+  // sessionId -> 最近一次「有效目标」切换尝试时间（成功与失败都计）。
+  sceneAttemptAt = new Map();
 
   onCreate() {
     // 灯默认打开、投影幕默认升起；房间常驻（autoDispose=false），刷新后仍是同一份状态。
@@ -99,31 +100,38 @@ export class OfficeRoom extends Room {
         sessionId: client.sessionId, request, ok: false, reason, sceneId: player.sceneId,
       });
 
+      const now = Date.now();
       const check = sceneSwitchCheck({
         targetSceneId: message?.sceneId,
         currentSceneId: player.sceneId,
-        lastSwitchedAt: this.sceneSwitchAt.get(client.sessionId),
+        lastAttemptAt: this.sceneAttemptAt.get(client.sessionId),
+        now,
         cooldownMs: sceneSwitchCooldownMs,
       });
       if (!check.ok) return fail(check.reason);
 
-      const spawn = spawnFor(check.sceneId, [...this.state.players.values()]);
-      if (!spawn || !canWalkInScene(check.sceneId, ...spawn)) return fail('scene-unwalkable');
+      // 有效目标尝试先记账再 spawn：即使下面因出生点失败而拒绝，这次尝试也占
+      // 冷却，防止客户端用 scene-unwalkable 反复触发昂贵的候选扫描。
+      this.sceneAttemptAt.set(client.sessionId, check.attemptAt);
+      const resolved = resolveSpawnFor(
+        check.sceneId, [...this.state.players.values()], 'scene-unwalkable',
+      );
+      if (!resolved.ok) return fail(resolved.reason);
+      const [x, z] = resolved.spawn;
 
       // 先释放当前场景座位，再更新 sceneId；避免 releaseSeat 用错场景键。
       this.releaseSeat(client.sessionId);
       const heading = scenes[check.sceneId].spawnYaw;
       player.assign({
-        sceneId: check.sceneId, x: spawn[0], z: spawn[1], heading, seatId: '',
+        sceneId: check.sceneId, x, z, heading, seatId: '',
       });
-      this.sceneSwitchAt.set(client.sessionId, Date.now());
       this.broadcast('scene-changed', {
         sessionId: client.sessionId,
         request,
         ok: true,
         sceneId: check.sceneId,
-        x: spawn[0],
-        z: spawn[1],
+        x,
+        z,
         heading,
       });
     });
@@ -176,7 +184,13 @@ export class OfficeRoom extends Room {
     const name = Array.from(cleanVisitorName(options?.name)).slice(0, visitorNameLimit).join('') || '访客 ' + number;
     // join options 接受场景，非法值回落办公室；出生点按场景计算。
     const sceneId = isSceneId(options?.sceneId) ? options.sceneId : 'office';
-    const [x, z] = spawnFor(sceneId, [...this.state.players.values()]);
+    // 出生点必须可走且未被同场景玩家占用；候选耗尽时明确拒绝 join，
+    // 不能把玩家塞进墙里或别人身上。
+    const resolved = resolveSpawnFor(sceneId, [...this.state.players.values()]);
+    if (!resolved.ok) {
+      throw new ServerError(ErrorCode.APPLICATION_ERROR, `join-rejected:${resolved.reason}:${sceneId}`);
+    }
+    const [x, z] = resolved.spawn;
     this.state.players.set(client.sessionId, new Player({
       number, name, sceneId, x, z, heading: scenes[sceneId].spawnYaw, seatId: '',
     }));
@@ -195,6 +209,6 @@ export class OfficeRoom extends Room {
     this.releaseSeat(client.sessionId);
     this.state.players.delete(client.sessionId);
     this.interactLimiter?.reset(client.sessionId);
-    this.sceneSwitchAt.delete(client.sessionId);
+    this.sceneAttemptAt.delete(client.sessionId);
   }
 }

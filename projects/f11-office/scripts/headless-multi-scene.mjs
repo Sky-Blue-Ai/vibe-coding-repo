@@ -214,16 +214,30 @@ async function waitDebug(page, predicate, timeout = 6000, interval = 25) {
 }
 
 // 点击场景按钮并同步读取点击瞬间的 loading 状态（消息处理在下一个任务才发生）。
+// 同时在同一个同步任务里探测本地输入门控：切换按钮已把 sceneSwitching 置为 true，
+// 此时互动 / 寻路都不应改变本地状态（否则会在 ack 前先乐观修改再被快照校正）。
 async function clickScene(page, id) {
   return page.evaluate(`(() => {
     const button = document.querySelector('#scene-${id}');
     button.click();
+    const debug = window.__f11debug();
+    const zone = document.querySelector('#go-reception');
+    let interactBlocked = null, goToBlocked = null;
+    if (debug.sceneSwitching) {
+      const lights = debug.interact.lightsOn;
+      interactBlocked = window.__f11interact('lights').lightsOn === lights;
+      goToBlocked = window.__f11goTo(debug.position[0], debug.position[1]) === false;
+    }
     return {
       disabled: button.disabled,
       busy: button.getAttribute('aria-busy'),
       loadingClass: button.classList.contains('is-loading'),
       noticeHidden: document.querySelector('#scene-notice').hidden,
       notice: document.querySelector('#scene-notice').textContent,
+      switching: debug.sceneSwitching,
+      zoneDisabled: Boolean(zone?.disabled),
+      interactBlocked,
+      goToBlocked,
     };
   })()`);
 }
@@ -262,6 +276,11 @@ async function main() {
     assert(report.loading.bToRooftop.loadingClass === true, 'target button must show loading class');
     assert(report.loading.bToRooftop.noticeHidden === false
       && report.loading.bToRooftop.notice.includes('天台'), 'switching notice must be visible');
+    // 切换窗口内：区域快捷入口禁用，互动 / 寻路被 gate（同步读取，ack 尚未到达）。
+    assert(report.loading.bToRooftop.switching === true, 'B must enter switching state synchronously');
+    assert(report.loading.bToRooftop.zoneDisabled === true, 'zone jump must be disabled while switching');
+    assert(report.loading.bToRooftop.interactBlocked === true, 'interact must be gated while switching');
+    assert(report.loading.bToRooftop.goToBlocked === true, 'pathfinding input must be gated while switching');
 
     const bRoof = await waitDebug(b, d => d.sceneId === 'rooftop' && !d.sceneSwitching, 10000);
     assert(bRoof.peers === 0, `B should see no peers in rooftop, got ${bRoof.peers}`);
@@ -284,6 +303,9 @@ async function main() {
     // ── A 切到天台：与 B 同场景互见，天台灯仍是默认打开 ─────────
     report.loading.aToRooftop = await clickScene(a, 'rooftop');
     assert(report.loading.aToRooftop.disabled === true, 'A must disable buttons while switching');
+    assert(report.loading.aToRooftop.zoneDisabled === true, 'A zone jump must be disabled while switching');
+    assert(report.loading.aToRooftop.interactBlocked === true, 'A interact must be gated while switching');
+    assert(report.loading.aToRooftop.goToBlocked === true, 'A pathfinding input must be gated while switching');
     const aRoof = await waitDebug(a, d => d.sceneId === 'rooftop' && !d.sceneSwitching && d.peers === 1, 10000);
     assert(aRoof.interact.lightsOn === true, 'rooftop lights must stay on despite office lights off');
     assert(aRoof.interactStates.office.lightsOn === false, 'office cache must remain off');
@@ -300,6 +322,8 @@ async function main() {
     await sleep(900);
     report.loading.bToOffice = await clickScene(b, 'office');
     assert(report.loading.bToOffice.disabled === true, 'B must disable buttons while switching back');
+    assert(report.loading.bToOffice.interactBlocked === true, 'B interact must stay gated while switching back');
+    assert(report.loading.bToOffice.goToBlocked === true, 'B path input must stay gated while switching back');
     const bBackOffice = await waitDebug(b,
       d => d.sceneId === 'office' && !d.sceneSwitching && d.peers === 0, 10000);
     const bOfficeState = await waitDebug(b, d => d.interactStates.office.lightsOn === false, 5000);

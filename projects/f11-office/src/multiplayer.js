@@ -131,6 +131,9 @@ export function connectOffice(name, {
         const visible = scenePlayers([...state.players], activeScene);
         const sceneState = state.sceneStates?.get?.(activeScene);
         onStatus(`${me.name} · ${visible.length} 人在线`);
+        // 服务端 schema 广播完整玩家表，这里按场景过滤后再交给渲染层。
+        // 房间上限 24 人，全量遍历 + 过滤的量级可以接受；场景数量增加时
+        // 也只需换过滤维度，不必改服务端广播。
         onPeers(visible.filter(([id]) => id !== joined.sessionId));
         // 灯 / 投影幕按场景读取；新加入时是快照，之后是服务端权威变更。
         // 旧版服务端没有 sceneStates 时，办公室回退到房间级字段，避免误关灯。
@@ -183,6 +186,7 @@ export function connectOffice(name, {
           lastInteractState.delete(activeScene);
           onSceneChange?.(message);
           // 在 main 完成 loadScene 之后，用最新 schema 重建同场景 peers / 互动状态。
+          // 顺序有意：loadScene 先应用本地缓存保证视觉连续，这里再用服务端快照覆盖。
           sync(joined.state);
           return;
         }

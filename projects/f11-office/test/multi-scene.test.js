@@ -7,7 +7,8 @@ import {
   interactObjectsFor, nextInteractState, validateInteract,
 } from '../src/interact.js';
 import {
-  canWalkInScene, sceneStateDefaults, sceneSwitchCheck, seatKey, seatRequest, spawnFor,
+  canWalkInScene, occupiedInScene, resolveSpawnFor, sceneStateDefaults, sceneSwitchCheck,
+  seatKey, seatRequest, spawnCandidates, spawnFallbacks, spawnFor,
 } from '../src/roomRules.js';
 import { sceneNavigations } from '../src/navigation.js';
 
@@ -22,6 +23,15 @@ test('scene ids are validated against the whitelist', () => {
   assert.equal(isSceneId(''), false);
   assert.equal(isSceneId(null), false);
   assert.equal(isSceneId(undefined), false);
+});
+
+test('navigation instances are generated from sceneOrder', () => {
+  // C4 扩展点：新增场景登记到 sceneOrder / scenes 后，导航自动生成。
+  assert.deepEqual(Object.keys(sceneNavigations), sceneOrder);
+  for (const id of sceneOrder) {
+    assert.equal(typeof sceneNavigations[id].canWalk, 'function');
+    assert.equal(typeof sceneNavigations[id].findPath, 'function');
+  }
 });
 
 test('each scene spawns 24 distinct, walkable players without cross-scene blocking', () => {
@@ -140,18 +150,53 @@ test('interaction state is grouped by scene', () => {
 });
 
 test('scene switch validation covers whitelist, same-scene and cooldown', () => {
-  assert.equal(sceneSwitchCheck({ targetSceneId: 'lobby', currentSceneId: 'office' }).reason, 'unknown-scene');
-  assert.equal(sceneSwitchCheck({ targetSceneId: 'office', currentSceneId: 'office' }).reason, 'same-scene');
+  // unknown / same 是廉价拒绝，即使刚尝试过也优先返回，不占冷却。
   assert.equal(sceneSwitchCheck({
-    targetSceneId: 'rooftop', currentSceneId: 'office', lastSwitchedAt: 1000, now: 1200, cooldownMs: 800,
+    targetSceneId: 'lobby', currentSceneId: 'office', lastAttemptAt: 1000, now: 1001,
+  }).reason, 'unknown-scene');
+  assert.equal(sceneSwitchCheck({
+    targetSceneId: 'office', currentSceneId: 'office', lastAttemptAt: 1000, now: 1001,
+  }).reason, 'same-scene');
+  assert.equal(sceneSwitchCheck({
+    targetSceneId: 'rooftop', currentSceneId: 'office', lastAttemptAt: 1000, now: 1200, cooldownMs: 800,
   }).reason, 'too-frequent');
   assert.deepEqual(sceneSwitchCheck({
+    targetSceneId: 'rooftop', currentSceneId: 'office', lastAttemptAt: 1000, now: 1800, cooldownMs: 800,
+  }), { ok: true, sceneId: 'rooftop', attemptAt: 1800 });
+  // 旧字段名 lastSwitchedAt 仍兼容。
+  assert.deepEqual(sceneSwitchCheck({
     targetSceneId: 'rooftop', currentSceneId: 'office', lastSwitchedAt: 1000, now: 1800, cooldownMs: 800,
-  }), { ok: true, sceneId: 'rooftop' });
+  }), { ok: true, sceneId: 'rooftop', attemptAt: 1800 });
+  // attemptAt 由调用方记账：即使随后 spawn 失败，下一次重试同样受冷却。
+  const attempt = sceneSwitchCheck({
+    targetSceneId: 'rooftop', currentSceneId: 'office', now: 5000, cooldownMs: 800,
+  });
+  assert.deepEqual(attempt, { ok: true, sceneId: 'rooftop', attemptAt: 5000 });
+  assert.equal(sceneSwitchCheck({
+    targetSceneId: 'rooftop', currentSceneId: 'office',
+    lastAttemptAt: attempt.attemptAt, now: 5600, cooldownMs: 800,
+  }).reason, 'too-frequent');
+});
+
+test('spawnFor returns null when every candidate is taken or unwalkable', () => {
+  // 占领所有候选点：任何候选都至少有同场景玩家在 0m 内，不能再生硬回退到
+  // scene.spawn（可能重叠 / 不可走）。
+  const candidates = [...spawnCandidates('rooftop'), ...spawnFallbacks('rooftop')];
+  const players = candidates.map(([x, z]) => ({ sceneId: 'rooftop', x, z }));
+  assert.equal(spawnFor('rooftop', players), null);
+  assert.deepEqual(resolveSpawnFor('rooftop', players), { ok: false, reason: 'scene-unavailable' });
+  // switch-scene 使用自己的失败原因。
   assert.deepEqual(
-    sceneSwitchCheck({ targetSceneId: 'rooftop', currentSceneId: 'office' }),
-    { ok: true, sceneId: 'rooftop' },
+    resolveSpawnFor('rooftop', players, 'scene-unwalkable'),
+    { ok: false, reason: 'scene-unwalkable' },
   );
+  // 只有其他场景玩家时不参与避让，仍能正常出生。
+  const otherScene = candidates.map(([x, z]) => ({ sceneId: 'office', x, z }));
+  assert.deepEqual(resolveSpawnFor('rooftop', otherScene), {
+    ok: true, spawn: scenes.rooftop.spawn,
+  });
+  assert.equal(occupiedInScene('rooftop', otherScene, scenes.rooftop.spawn), false);
+  assert.equal(occupiedInScene('rooftop', players, scenes.rooftop.spawn), true);
 });
 
 test('scenePlayers filters peers by sceneId and defaults legacy players to office', () => {

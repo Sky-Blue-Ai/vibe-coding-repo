@@ -57,11 +57,17 @@ switch-scene { sceneId, request }
 
 1. `sceneId` 在 `sceneOrder` 白名单内 → 否则 `unknown-scene`；
 2. 目标场景与当前场景不同 → 否则 `same-scene`；
-3. 距上次成功切换 ≥ 800ms → 否则 `too-frequent`；
-4. 目标场景出生点可走 → 否则 `scene-unwalkable`。
+3. 距上次「有效目标」尝试 ≥ 800ms → 否则 `too-frequent`；
+   有效目标 = 白名单通过且与当前场景不同。`unknown-scene` / `same-scene` 是廉价拒绝，
+   不占冷却；其余尝试无论随后出生点是否成功都记账，避免 `scene-unwalkable`
+   被反复触发时重复扫描候选点；
+4. 目标场景有可走、未被同场景玩家占用的出生点 → 否则 `scene-unwalkable`。
 
 通过后：释放当前场景座位 → 选择目标场景出生点（与同场景玩家保持 ≥ 0.54m）→
 写入 `sceneId` / 坐标 / `spawnYaw` → 广播。
+
+出生候选耗尽时 `spawnFor` 返回 `null`，不再回退到可能不可走 / 已被占用的
+`scene.spawn`；`onJoin` 使用 `resolveSpawnFor`，失败则拒绝 join（附带 reason）。
 
 广播（成功，发给所有客户端）：
 
@@ -99,6 +105,9 @@ scene-changed {
 
 - 联机时场景按钮启用：点击发 `switch-scene`，等待 ack 期间全部禁用并显示 loading；
   成功后才 `loadScene`，失败提示并保持原场景。
+- loading 窗口内冻结所有本地输入：区域快捷入口禁用，canvas 点击寻路 / 座位、
+  键盘移动、物件互动都不生效；同时清空路线与按键，避免在旧场景乐观移动后
+  被服务端出生点快照拉回。门控策略见 `src/sceneTransition.js`。
 - `peers` 按 `sceneId === 当前场景` 过滤；小地图只画同场景玩家；跨场景切换的 peer
   直接吸附到服务端位置，不做坐标阻尼插值。
 - `interactState` 按场景缓存（`sceneInteractStates`）；`applyInteractState` 只作用于
@@ -112,7 +121,7 @@ scene-changed {
 
 ```sh
 cd projects/f11-office
-npm test                                  # 45 项纯逻辑测试
+npm test                                  # 49 项纯逻辑测试
 node scripts/check-multi-scene.mjs --port 5213
 node scripts/headless-multi-scene.mjs --port 5216 --report /tmp/c3.json --screenshot /tmp/c3
 node scripts/check-interact-sync.mjs --port 5214   # B4 回归
@@ -125,13 +134,18 @@ cd ../.. && npm run build
 A 原座位释放（C 坐下验证）、天台座位仲裁、非法场景 / 重复场景 / 冷却拒绝。
 
 `headless-multi-scene.mjs` 用真实 Chrome 页面验证 UI：点击场景按钮瞬间按钮禁用并显示
-loading；B 切到天台后 A/B peers 都归零；A 关办公室灯不影响天台；A 切到天台后双方
+loading，同时区域快捷入口禁用、互动与寻路输入被 gate（同步读取，ack 尚未到达）；
+B 切到天台后 A/B peers 都归零；A 关办公室灯不影响天台；A 切到天台后双方
 peers 恢复为 1、天台灯仍为默认打开；B 切回办公室后从服务端快照恢复「灯已关」；
 单机页仍为本地切换、无 loading / 联机提示。
 
+`check-multi-scene.mjs` 不依赖 Chrome，已加入 CI（`deploy-pages.yml`）作为
+`npm test` 与 `build:site` 之间的协议回归；浏览器检查仍需按上面的命令手工运行。
+
 ## 已知边界
 
-- 服务端仍广播全部玩家，由客户端按 `sceneId` 过滤；不是分组推送。
+- 服务端仍广播全部玩家（房间上限 24 人），由客户端按 `sceneId` 过滤；不是分组推送。
+  24 人量级下全量玩家表 + 客户端过滤是可接受的，暂不为分场景广播增加复杂度。
 - 断线重连仍是新 session（不扩展身份保持 / 座位恢复）。
 - 天台暂无互动物件；`sceneStates.rooftop` 保留默认值，供后续物件接入。
 - 未做 C4 楼层 / 电梯、账号持久化、聊天。
