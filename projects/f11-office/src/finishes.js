@@ -22,7 +22,7 @@ function plate(width, height, paint, repeat = 1) {
   return map;
 }
 
-export function makeFinishes() {
+function createFinishes() {
   const stone = texture(512, (ink, size, random) => {
     const tile = size / 2;
     for (let row = 0; row < 2; row++) {
@@ -289,6 +289,24 @@ export function makeFinishes() {
   });
 
   return { stone, wood, weave, screen, rugMeeting, rugLounge, rugEntry, paintings, cork, clock };
+}
+
+// 办公室纹理是整场会话的长期资源：Canvas 重绘 + GPU 重传都不便宜，
+// 而且它们被模块级材质共享。只创建一次，切换场景时不释放。
+let cachedFinishes = null;
+
+export function makeFinishes() {
+  return (cachedFinishes ??= createFinishes());
+}
+
+// 把 finishes 创建的全部纹理登记进场景的共享资源清单（幂等）。
+export function registerFinishTextures(target) {
+  const finishes = makeFinishes();
+  for (const value of Object.values(finishes)) {
+    if (value?.isTexture) target.add(value);
+    else if (Array.isArray(value)) for (const item of value) if (item?.isTexture) target.add(item);
+  }
+  return target;
 }
 
 function glowTexture() {

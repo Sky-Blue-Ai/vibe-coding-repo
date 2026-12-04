@@ -8,8 +8,8 @@
   <!-- 多人联机服务地址：仅通过全局变量配置，由部署方在入口 module 之前设置。
        出于安全考虑不支持 URL 参数（?server= 会把访客昵称发送到任意地址）。
        例：<script>window.F11_OFFICE_SERVER = 'wss://office.example.com'</script> -->
-  <script type="module" crossorigin src="/vibe-coding-repo/projects/f11-office/assets/index-CLteb91L.js"></script>
-  <link rel="stylesheet" crossorigin href="/vibe-coding-repo/projects/f11-office/assets/index-CTqzkWKF.css">
+  <script type="module" crossorigin src="/vibe-coding-repo/projects/f11-office/assets/index-DONKMe7e.js"></script>
+  <link rel="stylesheet" crossorigin href="/vibe-coding-repo/projects/f11-office/assets/index-BGz5ehwY.css">
 </head>
 <body>
   <main id="entry" class="entry" aria-labelledby="entry-title">
@@ -36,8 +36,13 @@
       <button id="go-reception" type="button">去接待区</button>
       <button id="go-pantry" type="button">去茶水间</button>
     </div>
+    <div class="scene-tools" aria-label="场景切换">
+      <button id="scene-office" type="button" aria-pressed="true">办公室</button>
+      <button id="scene-rooftop" type="button" aria-pressed="false">天台</button>
+    </div>
+    <p id="scene-notice" class="scene-notice" role="status" hidden></p>
     <div class="map-card">
-      <span class="map-title">楼层小地图</span>
+      <span id="map-title" class="map-title">楼层小地图</span>
       <canvas id="map" width="340" height="210" aria-label="当前角色位置"></canvas>
     </div>
     <p id="error" class="error" hidden>当前浏览器无法启动 3D 视图。请在启用 WebGL 的浏览器中打开。</p>
