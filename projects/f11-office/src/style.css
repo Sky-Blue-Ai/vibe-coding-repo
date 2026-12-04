@@ -65,7 +65,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #147e69; outline-
 #scene { position: absolute; inset: 0; }
 #scene > canvas { display: block; cursor: grab; touch-action: none; }
 #scene > canvas:active { cursor: grabbing; }
-#scene > canvas.can-sit { cursor: pointer; }
+#scene > canvas.can-sit, #scene > canvas.can-elevator { cursor: pointer; }
 
 .scene-status, .camera-tools button, .zone-tools button, .scene-tools button, .map-card {
   background: #fafbf3;
@@ -156,8 +156,36 @@ button:focus-visible, input:focus-visible { outline: 2px solid #147e69; outline-
 .time-presets { display: flex; gap: 4px; }
 .time-presets button { flex: 1; padding: 3px 0; border: 1px solid #d3ddcf; border-radius: 5px; background: #fff; font-size: 10px; }
 .map-card { position: absolute; right: 20px; bottom: 20px; width: 181px; padding: 10px; pointer-events: none; }
+.map-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .map-title { font-size: 11px; color: #506257; }
+.floor-badge {
+  min-width: 26px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #168673;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1.5;
+  text-align: center;
+}
 #map { display: block; width: 100%; margin-top: 5px; }
+/* 电梯悬停提示：跟随画面底部中央，不挡住状态栏与小地图。 */
+.elevator-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 86px;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 7px 12px;
+  border: 1px solid #cbd9cc;
+  border-radius: 8px;
+  background: #fafbf3f2;
+  color: #1d5a4b;
+  font-size: 12px;
+  box-shadow: 0 6px 20px #243c2322;
+  pointer-events: none;
+}
 .error { position: absolute; inset: 40% 1rem auto; text-align: center; }
 
 @media (max-width: 720px) {
@@ -171,6 +199,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #147e69; outline-
   .time-panel { left: 10px; bottom: 10px; }
   .time-slider { width: 176px; }
   .map-card { right: 10px; bottom: 10px; width: 126px; padding: 7px; }
+  .elevator-hint { bottom: 72px; font-size: 11px; }
 }
 
 /* At 320px the map card and the time panel would collide; a narrower slider

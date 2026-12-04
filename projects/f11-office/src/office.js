@@ -500,6 +500,34 @@ function wallSwitch(parent) {
   return { group, setOn(on) { rocker.rotation.x = on ? -.16 : .16; } };
 }
 
+// C4：1F 电梯。贴在北墙原有电梯门位置（x=5.5），做出朝南的钢框、
+// 楼层指示牌与呼叫按钮；真正的楼层切换由 main.js 复用 C3 协议完成。
+function elevatorHall(parent) {
+  const group = new THREE.Group();
+  group.position.set(5.5, 0, 5.54);
+  parent.add(group);
+  box(group, surfaces.frame, 0, 1.34, 0, 1.86, 2.68, .18);
+  box(group, surfaces.chrome, 0, 1.2, -.1, 1.62, 2.36, .05);
+  box(group, surfaces.frame, 0, 1.2, -.13, .028, 2.32, .02);
+  box(group, surfaces.frame, 0, .09, -.1, 1.62, .05, .06);
+
+  const panel = new THREE.Group();
+  panel.position.set(.7, 2.3, -.12);
+  group.add(panel);
+  box(panel, surfaces.frame, 0, 0, 0, .34, .19, .04, true);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(.27, .12),
+    new THREE.MeshBasicMaterial({ map: labelTexture('1F', '#ffe9c2'), transparent: true, toneMapped: false }));
+  sign.position.z = -.026;
+  sign.rotation.y = Math.PI;
+  panel.add(sign);
+
+  const button = solid(group, new THREE.CylinderGeometry(.045, .045, .025, 16), surfaces.led, .95, 1.05, -.12);
+  button.rotation.x = Math.PI / 2;
+  button.castShadow = false;
+  box(group, surfaces.frame, .95, 1.05, -.125, .09, .11, .014, true);
+  return { group };
+}
+
 function projectorScreen(parent) {
   const group = new THREE.Group();
   group.position.set(-2.23, 0, -2.95);
@@ -846,8 +874,9 @@ export function buildOffice(scene) {
   const water = interactive(waterDispenser(scene), 'water');
   const projector = interactive(projectorScreen(scene), 'screen');
   const lightSwitch = interactive(wallSwitch(scene), 'lights');
+  const elevator = interactive(elevatorHall(scene), 'elevator');
   const features = {
-    coffee, water, projector,
+    coffee, water, projector, elevator,
     setLights: lightSwitch.setOn,
     setLowered: (lowered, options) => projector.setLowered(lowered, options),
     update(seconds) {
