@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { destinations, floor, inside, meeting, meetingWalls, workArea, desks, seatApproaches, seatsById } from './layout.js';
+import { destinations, floor, seatApproaches, seatsById, zoneLabelAt, zones } from './layout.js';
 import { canWalk, findPath } from './navigation.js';
 import { buildAvatar, buildOffice, poseAvatar } from './office.js';
+import { buildZones } from './zones.js';
 import { connectOffice } from './multiplayer.js';
 import { cleanVisitorName, visitorNameLimit } from './visitor.js';
 import { addEveningLight } from './finishes.js';
@@ -13,6 +14,11 @@ const status = document.querySelector('#location');
 const roomStatus = document.querySelector('#room-status');
 const reset = document.querySelector('#reset-camera');
 const viewMode = document.querySelector('#view-mode');
+// 区域快捷入口复用现有 A*：只把目的地中心点交给 goTo。
+const zoneJumps = [
+  [document.querySelector('#go-reception'), destinations.reception],
+  [document.querySelector('#go-pantry'), destinations.pantry],
+];
 const form = document.querySelector('#visitor-form');
 const nameInput = document.querySelector('#visitor-name');
 const nameError = document.querySelector('#name-error');
@@ -115,6 +121,10 @@ function start(renderer, name) {
   addEveningLight(scene);
 
   const { seatingTargets, building } = buildOffice(scene);
+  const zoneLayer = buildZones(scene);
+  seatingTargets.push(...zoneLayer.seatingTargets);
+  // 新增区域的隔断随主建筑一起在远景模式隐藏，家具和地签保留。
+  building.add(zoneLayer.building);
   const colors = ['#138d77', '#bc6a43', '#545ea7', '#97618e', '#376c98', '#a1702d'];
   const visitorColor = number => colors[(number - 1) % colors.length];
   let ownColor = colors[0];
@@ -334,6 +344,9 @@ function start(renderer, name) {
     resetView();
   });
   reset.addEventListener('click', resetView);
+  for (const [button, destination] of zoneJumps) {
+    button?.addEventListener('click', () => goTo(destination.point));
+  }
   new ResizeObserver(resize).observe(viewport);
   resize();
   resetView();
@@ -422,9 +435,7 @@ function start(renderer, name) {
       marker.visible = performance.now() < markerUntil;
       destinationRing.scale.setScalar(1 + Math.sin(time / 140) * .12);
     }
-    const here = inside([position.x, position.z], meeting) ? destinations.meeting.label
-      : inside([position.x, position.z], workArea) ? destinations.desks.label
-      : position.x > 6 && position.z > 1 ? destinations.entry.label : '走廊';
+    const here = zoneLabelAt(position.x, position.z);
     const message = performance.now() < noticeUntil ? '座位暂时不可用'
       : seated ? '已坐下 · ' + seated.seat.label
       : awaitingSeat ? '正在确认座位'
@@ -443,8 +454,26 @@ function createMap() {
   backdrop.width = canvas.width;
   backdrop.height = canvas.height;
   const ink = backdrop.getContext('2d');
-  const mx = x => 13 + (x + 10) * 15.3;
-  const mz = z => 12 + (z + 6) * 15.3;
+
+  // 按所有区域 floor 的包围盒等比缩放，新增区域无需再改投影。
+  const bounds = zones.reduce((box, zone) => {
+    for (const [x, z] of zone.floor) {
+      box.minX = Math.min(box.minX, x);
+      box.maxX = Math.max(box.maxX, x);
+      box.minZ = Math.min(box.minZ, z);
+      box.maxZ = Math.max(box.maxZ, z);
+    }
+    return box;
+  }, { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity });
+  const padding = 10;
+  const scale = Math.min(
+    (canvas.width - padding * 2) / (bounds.maxX - bounds.minX),
+    (canvas.height - padding * 2) / (bounds.maxZ - bounds.minZ),
+  );
+  const offsetX = (canvas.width - (bounds.maxX - bounds.minX) * scale) / 2;
+  const offsetZ = (canvas.height - (bounds.maxZ - bounds.minZ) * scale) / 2;
+  const mx = x => offsetX + (x - bounds.minX) * scale;
+  const mz = z => offsetZ + (z - bounds.minZ) * scale;
 
   function polygon(points, fill, stroke) {
     ink.beginPath();
@@ -458,19 +487,30 @@ function createMap() {
       ink.stroke();
     }
   }
-  polygon(floor, '#e5e6d8', '#9eb2a4');
-  polygon(workArea, '#e0cfad');
-  polygon(meeting, '#a8ccbb');
+
+  for (const zone of zones) polygon(zone.floor, zone.map.fill, zone.map.stroke);
+  for (const zone of zones) {
+    for (const area of zone.areas ?? []) {
+      if (area.fill) polygon(area.polygon, area.fill);
+    }
+  }
   ink.strokeStyle = '#648b7d';
   ink.lineWidth = 2;
-  for (const [[ax, az], [bx, bz]] of meetingWalls) {
-    ink.beginPath();
-    ink.moveTo(mx(ax), mz(az));
-    ink.lineTo(mx(bx), mz(bz));
-    ink.stroke();
+  for (const zone of zones) {
+    for (const [[ax, az], [bx, bz]] of zone.walls ?? []) {
+      ink.beginPath();
+      ink.moveTo(mx(ax), mz(az));
+      ink.lineTo(mx(bx), mz(bz));
+      ink.stroke();
+    }
   }
-  ink.fillStyle = '#9c785c';
-  for (const { x, z } of desks) ink.fillRect(mx(x) - 9, mz(z) - 3, 18, 6);
+  for (const zone of zones) {
+    for (const item of zone.mapFurniture ?? []) {
+      ink.fillStyle = item.color ?? '#9c785c';
+      ink.fillRect(mx(item.x) - item.width * scale / 2, mz(item.z) - item.depth * scale / 2,
+        item.width * scale, item.depth * scale);
+    }
+  }
 
   return (x, z, ownColor, route, peers) => {
     context.clearRect(0, 0, canvas.width, canvas.height);

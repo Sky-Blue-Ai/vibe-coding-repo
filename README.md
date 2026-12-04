@@ -19,7 +19,7 @@
 | 前端 | React 18 + Vite 6 + Tailwind CSS 4 |
 | 内容 | GitHub 即 CMS：内容存仓库 `content/*.json`，页面运行时动态读取 |
 | 管理台 | 站内 `#/admin` 路由，通过 GitHub Contents API 在线发布内容 |
-| 部署 | GitHub Pages，CI 自动构建（push main → npm ci → build → deploy） |
+| 部署 | GitHub Pages，CI 自动构建（push main → 测试 f11-office → build → deploy） |
 
 ## 项目结构
 
@@ -37,6 +37,10 @@
 │   └── prompts.json            # Prompt 模板
 ├── projects/f11-office/        # 第一个接入项目的源码与 Colyseus 服务端
 │   ├── src/                    # Three.js 场景、导航、多人联机客户端
+│   │   ├── layout.js           # 区域/碰撞/座位数据的唯一真源
+│   │   ├── zones.js            # 接待区、茶水间等新增区域的程序化几何
+│   │   └── ...
+│   ├── test/                   # node:test 布局、寻路与座位可达性测试
 │   ├── server/                 # Express + Colyseus 房间服务
 │   └── public/                 # 场景贴图
 ├── public/projects/f11-office/ # 上述项目的预构建产物（随根构建复制到 dist）
@@ -100,13 +104,23 @@ npm run dev
 
 打开 <http://127.0.0.1:5173/>。`npm run dev` 用同一个 Node 进程同时启动 Vite（前端热更新）和 Colyseus 房间服务；多开几个浏览器标签即可互相看到角色。
 
+场景右下角的「去接待区」「去茶水间」是两个区域快捷按钮：点击后复用 A* 寻路把角色带到对应区域中心。
+
+### 测试
+
+```bash
+npm test
+```
+
+用 `node:test` 校验布局数据契约、`canWalk`/A* 寻路、每个座位至少一条可到达的 approach、接待区/茶水间可达性，以及小地图/寻路网格覆盖所有区域地面。
+
 ### 构建
 
 - `npm run build` → `projects/f11-office/dist`（base 为 `/`，供本地 `npm run preview` 使用）
 - `npm run preview` → <http://localhost:3000/>，同源静态页 + 联机服务
 - `npm run build:site` → 输出到工作台 `public/projects/f11-office/`（base 为 `/vibe-coding-repo/projects/f11-office/`，供 GitHub Pages 使用）
 
-> 工作台根目录的 CI 只执行根 `npm ci && npm run build`，不会构建子项目；修改 f11-office 后需要手动执行 `build:site` 并提交产物。
+> 工作台 CI 会安装并测试 f11-office，再执行 `build:site` 后用 `git diff --exit-code public/projects/f11-office` 校验产物是否最新；修改 f11-office 后需要手动执行 `build:site` 并提交产物，否则 CI 会失败。
 
 ### 联机服务地址
 
@@ -151,7 +165,7 @@ npm run preview   # 本地预览构建产物（base 路径 /vibe-coding-repo/）
 GitHub Pages + GitHub Actions：
 
 - 触发：push 到 `main` 或手动 `workflow_dispatch`
-- 流程：`npm ci → npm run build → 部署 dist/`
+- 流程：`f11-office npm ci && npm test → build:site 校验产物 → 根 npm ci && npm run build → 部署 dist/`
 - 每次发布对应一条 commit，出问题可回退（revert 即回滚站点）
 
 ## 安全须知

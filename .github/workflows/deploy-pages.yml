@@ -15,7 +15,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: projects/f11-office/package-lock.json
+      - name: Install f11-office dependencies
+        working-directory: projects/f11-office
+        run: npm ci
+      - name: Test f11-office
+        working-directory: projects/f11-office
+        run: npm test
+      - name: Build f11-office Pages bundle
+        working-directory: projects/f11-office
+        run: npm run build:site
+      # 产物提交在 public/projects/f11-office；重新构建后必须没有差异。
+      - name: Check committed f11-office bundle is up to date
+        run: git diff --exit-code public/projects/f11-office
+
   deploy:
+    needs: test
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

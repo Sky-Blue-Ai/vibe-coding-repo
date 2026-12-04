@@ -1,15 +1,27 @@
-import { bench, conference, deskSeats, desks, floor, inside, meetingSeats, meetingWalls, planters } from './layout.js';
+import { floorBounds, inside, zones } from './layout.js';
 
 const radius = .24;
 const cell = .25;
-const gridWidth = 85, gridHeight = 50;
-const originX = -10.5, originZ = -6.25;
-const obstacles = [
-  bench, conference,
-  ...desks.map(({ x, z }) => ({ x, z, width: 1.72, depth: .76 })),
-  ...[...meetingSeats, ...deskSeats].map(({ x, z }) => ({ x, z, width: .55, depth: .55 })),
-  ...planters.map(([x, z]) => ({ x, z, width: .64, depth: .64 })),
-];
+const wallMargin = radius + .13;
+
+function edgesOf(polygon) {
+  return polygon.map((start, index) => [start, polygon[(index + 1) % polygon.length]]);
+}
+
+// 所有区域在模块加载时汇总成一份不可变碰撞数据，新增区域只需改 layout.js。
+const bounds = floorBounds(.5);
+const originX = Math.floor(bounds.minX / cell) * cell;
+const originZ = Math.floor(bounds.minZ / cell) * cell;
+const gridWidth = Math.ceil((bounds.maxX - originX) / cell) + 1;
+const gridHeight = Math.ceil((bounds.maxZ - originZ) / cell) + 1;
+
+const zoneDefs = zones.map(zone => ({
+  floor: zone.floor,
+  interior: zone.boundary === 'interior',
+  edges: edgesOf(zone.floor),
+}));
+const walls = zones.flatMap(zone => zone.walls ?? []);
+const obstacles = zones.flatMap(zone => zone.obstacles ?? []);
 
 function distanceToSegment(x, z, [[ax, az], [bx, bz]]) {
   const dx = bx - ax, dz = bz - az;
@@ -17,12 +29,17 @@ function distanceToSegment(x, z, [[ax, az], [bx, bz]]) {
   return Math.hypot(x - ax - dx * fraction, z - az - dz * fraction);
 }
 
-const edges = floor.map((start, i) => [start, floor[(i + 1) % floor.length]]);
-
 export function canWalk(x, z) {
-  return inside([x, z], floor)
-    && edges.every(edge => distanceToSegment(x, z, edge) >= radius)
-    && meetingWalls.every(wall => distanceToSegment(x, z, wall) >= radius + .13)
+  const point = [x, z];
+  let insideAny = false;
+  for (const zone of zoneDefs) {
+    if (!inside(point, zone.floor)) continue;
+    insideAny = true;
+    if (zone.interior) continue;
+    if (!zone.edges.every(edge => distanceToSegment(x, z, edge) >= radius)) return false;
+  }
+  if (!insideAny) return false;
+  return walls.every(wall => distanceToSegment(x, z, wall) >= wallMargin)
     && obstacles.every(obstacle => {
       const dx = Math.max(0, Math.abs(x - obstacle.x) - obstacle.width / 2);
       const dz = Math.max(0, Math.abs(z - obstacle.z) - obstacle.depth / 2);
@@ -95,3 +112,5 @@ export function findPath(start, goal) {
   }
   return waypoints;
 }
+
+export const grid = { originX, originZ, cell, width: gridWidth, height: gridHeight };

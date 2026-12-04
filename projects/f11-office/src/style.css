@@ -67,7 +67,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #147e69; outline-
 #scene > canvas:active { cursor: grabbing; }
 #scene > canvas.can-sit { cursor: pointer; }
 
-.scene-status, .camera-tools button, .map-card {
+.scene-status, .camera-tools button, .zone-tools button, .map-card {
   background: #fafbf3;
   border: 1px solid #cbd9cc;
   border-radius: 10px;
@@ -87,8 +87,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid #147e69; outline-
 .location-dot { flex: 0 0 7px; height: 7px; border-radius: 50%; background: #168673; }
 .room-status { color: #226957; font-size: 11px; }
 .camera-tools { position: absolute; top: 20px; right: 20px; display: flex; gap: 6px; }
-.camera-tools button { padding: 9px 12px; font-size: 12px; }
-.camera-tools button:hover { background: #e8f0e5; }
+.zone-tools { position: absolute; top: 64px; right: 20px; display: flex; gap: 6px; }
+.camera-tools button, .zone-tools button { padding: 9px 12px; font-size: 12px; }
+.camera-tools button:hover, .zone-tools button:hover { background: #e8f0e5; }
 .map-card { position: absolute; right: 20px; bottom: 20px; width: 181px; padding: 10px; pointer-events: none; }
 .map-title { font-size: 11px; color: #506257; }
 #map { display: block; width: 100%; margin-top: 5px; }
@@ -98,6 +99,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #147e69; outline-
   .entry { background-position: 30% center; }
   .scene-status { top: 10px; left: 10px; max-width: calc(100% - 152px); }
   .camera-tools { top: 10px; right: 10px; }
-  .camera-tools button { padding-inline: 8px; }
+  .zone-tools { top: 54px; right: 10px; }
+  .camera-tools button, .zone-tools button { padding-inline: 8px; }
   .map-card { right: 10px; bottom: 10px; width: 126px; padding: 7px; }
 }
