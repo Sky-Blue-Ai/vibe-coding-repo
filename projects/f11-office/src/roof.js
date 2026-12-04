@@ -434,6 +434,7 @@ export function buildRoof(scene) {
     decor,
     city,
     interactables: [],
-    features: { update() {}, setSwitchOn() {} },
+    // 天台没有灯开关 / 投影幕；保留同名幂等 setter，loadScene 无需分支。
+    features: { update() {}, setLights() {}, setLowered() {} },
   };
 }

@@ -88,6 +88,31 @@ test('projector toggle dampens between up and down', () => {
   assert.equal(state.lowered, false);
 });
 
+test('projector setLowered is idempotent and can snap for scene rebuilds', () => {
+  const projector = createProjectorToggle();
+  // 运行时只改目标，由 update 阻尼过去。
+  assert.equal(projector.setLowered(true), 1);
+  assert.equal(projector.lowered, true);
+  assert.equal(projector.progress, 0);
+  projector.update(.1);
+  assert.ok(projector.progress > 0 && projector.progress < 1);
+  // 再设一次相同值不会反向或重置进度。
+  const progress = projector.progress;
+  projector.setLowered(true);
+  assert.equal(projector.progress, progress);
+  assert.equal(projector.lowered, true);
+
+  // 场景重建：直接吸附到权威状态，不播放「从升起到降下」的过渡。
+  const rebuilt = createProjectorToggle();
+  rebuilt.setLowered(true, { immediate: true });
+  assert.equal(rebuilt.progress, 1);
+  assert.equal(rebuilt.lowered, true);
+  rebuilt.setLowered(false, { immediate: true });
+  assert.equal(rebuilt.progress, 0);
+  assert.equal(rebuilt.lowered, false);
+  assert.equal(rebuilt.update(.1).progress, 0);
+});
+
 test('tone sampling returns stops exactly and blends between them', () => {
   assert.ok(toneStops.length >= 5);
   for (const stop of toneStops) {

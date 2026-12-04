@@ -76,3 +76,31 @@
    - 集成：两个客户端分别处于办公室与天台，互不可见但都收到正确状态；
      一个客户端切换后另一个客户端在 1 帧内移除/吸附 peer。
    - 重连：天台断线重连后仍在天台；房间重启后回到办公室且座位表为空。
+
+10. **B4 互动同步的增量（审查补充）**
+    - **sceneId 进 join / state**：`onJoin` 接受 `{ name, sceneId }`，用 `sceneOrder` 白名单校验，
+      未知值回落办公室；`Player` schema 写入 `sceneId`。客户端 join 时带上当前场景。
+    - **按场景的物件表 / 中心点**：`src/interact.js` 的 `interactObjects` 目前只包含办公室四个物件。
+      多场景时应按 `sceneId` 分组（如 `interactObjectsByScene[sceneId]`），
+      `validateInteract` 接收场景参数，服务端用玩家当前 `sceneId` 取表；
+      天台新增互动物件时必须使用天台本地坐标的中心点，不能复用办公室数据。
+    - **座位 / canWalk 按场景**：`pose` / `sit` / `stand` 必须使用玩家当前场景的
+      `sceneNavigations[sceneId]` 与 `seatsIn(scenes[sceneId].zones)`，
+      不能继续写死办公室的 `canWalk`、`seatsById`、`seatApproaches`。
+    - **lightsOn / screenLowered 按场景分组**：现在 `OfficeState` 里是房间级单值；
+      多场景下应改为按场景保存（如 `sceneStates: t.map(SceneState)`，键为 `sceneId`，
+      值含 `lightsOn` / `screenLowered`）。新玩家只拿自己场景的快照，
+      状态变更只广播给同场景玩家。
+    - **interactState 按场景保存**：客户端也要按 `sceneId` 缓存互动状态；
+      `loadScene` 从目标场景的状态恢复，而不是把办公室的灯 / 投影幕状态带到天台。
+      场景重建的恢复必须用幂等 setter（现有 `syncSceneInteractState` / `setLights` / `setLowered`），
+      不能靠 `toggle` 猜测新旧状态。
+    - **pulse 带 sceneId**：咖啡机 / 饮水机的 `interact` 广播增加 `sceneId`，
+      客户端只播放与自己当前场景一致的事件（或由服务端只推给同场景）；
+      联机时 pulse 仍应由服务端广播触发，不要在本地乐观播放。
+    - **peers 按场景过滤**：除了小地图 / 座位占用 / 互动提示，互动广播也要按场景过滤，
+      避免天台玩家看到办公室的咖啡动画或灯状态。
+    - **在线切换的服务端拒绝**：`switch-scene` 要校验目标场景出生点可走、玩家未占用座位、
+      不在过渡中并有冷却；被拒时返回明确 reason（未知场景 / 目标不可走 / 座位未释放 / 太频繁），
+      客户端保持原场景并提示。`interact` 消息还要校验「玩家 sceneId 与 objectId 所属场景一致」，
+      防止用办公室坐标操作天台物件。

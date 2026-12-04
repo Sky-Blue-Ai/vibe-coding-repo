@@ -38,7 +38,9 @@ export function officeServer() {
   return resolveOfficeServer(window.F11_OFFICE_SERVER, window.location.origin);
 }
 
-export function connectOffice(name, { onStatus, onJoin, onPeers, onSeatResult }) {
+export function connectOffice(name, {
+  onStatus, onJoin, onPeers, onSeatResult, onInteract, onInteractState, onInteractResult,
+}) {
   const server = officeServer();
   let client = null;
   try {
@@ -52,6 +54,8 @@ export function connectOffice(name, { onStatus, onJoin, onPeers, onSeatResult })
 
   let room = null, online = false, lastPose = null, lastSent = -Infinity;
   let attempts = 0, retryTimer = null, connecting = false, stopped = false;
+  // 只在房间级互动状态真正变化时通知界面，避免 15Hz 的 pose 同步反复触发。
+  let lastInteractState = { lightsOn: null, screenLowered: null };
 
   function retryDelay() {
     return Math.min(RETRY_BASE * 2 ** Math.max(0, attempts - 1), RETRY_LIMIT);
@@ -98,16 +102,35 @@ export function connectOffice(name, { onStatus, onJoin, onPeers, onSeatResult })
         }
         onStatus(`${me.name} · ${state.players.size} 人在线`);
         onPeers([...state.players].filter(([id]) => id !== joined.sessionId));
+        // 灯 / 投影幕随 schema 到达：新加入时是快照，之后是服务端权威变更。
+        // 旧版服务端没有这两个字段时不动本地状态，避免误把灯关掉。
+        if (typeof state.lightsOn === 'boolean' && typeof state.screenLowered === 'boolean') {
+          const lightsOn = state.lightsOn;
+          const screenLowered = state.screenLowered;
+          if (lightsOn !== lastInteractState.lightsOn || screenLowered !== lastInteractState.screenLowered) {
+            lastInteractState = { lightsOn, screenLowered };
+            onInteractState?.(lastInteractState);
+          }
+        }
       }
 
       joined.onStateChange(sync);
       joined.onMessage('seat-result', onSeatResult);
+      joined.onMessage('interact', message => {
+        if (!message || typeof message !== 'object') return;
+        // 广播发给所有人（含发起者）：pulse 由发起者从服务端广播播放，
+        // 这样被拒绝时本地不会留下只有自己看得见的 ghost 动画。
+        onInteract?.(message);
+      });
+      joined.onMessage('interact-result', message => onInteractResult?.(message));
       joined.onLeave(() => {
         // 旧房间的 leave 可能晚于新连接到达，别清掉新连接的 room。
         if (room !== joined) return;
         room = null;
         online = false;
         lastPose = null;
+        // 断线期间本地互动不会发出去；重连后强制用服务端快照覆盖。
+        lastInteractState = { lightsOn: null, screenLowered: null };
         onPeers([]);
         onSeatResult({ disconnected: true });
         if (stopped) return;
@@ -124,6 +147,7 @@ export function connectOffice(name, { onStatus, onJoin, onPeers, onSeatResult })
   void connect();
   return {
     get online() { return online; },
+    get sessionId() { return room?.sessionId ?? ''; },
     pose(x, z, heading, force = false) {
       const now = performance.now();
       if (!online || (!force && now - lastSent < 65)) return;
@@ -139,6 +163,12 @@ export function connectOffice(name, { onStatus, onJoin, onPeers, onSeatResult })
       if (!online) return;
       lastPose = null;
       room.send('stand');
+    },
+    // 返回是否真的发给了服务端；单机模式只保留本地表现。
+    interact(objectId, action) {
+      if (!online || !room) return false;
+      room.send('interact', { objectId, action });
+      return true;
     },
   };
 }
