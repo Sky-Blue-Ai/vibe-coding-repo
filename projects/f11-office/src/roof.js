@@ -384,7 +384,7 @@ function buildSeat(scene, seat) {
 }
 
 export function buildRoof(scene) {
-  const { floor, tables, tableSize, bench, planters, stair } = rooftopLayout;
+  const { floor, tables, tableSize, planters, stair } = rooftopLayout;
   const structure = new THREE.Group();
   structure.name = 'roof-structure';
   scene.add(structure);
@@ -406,7 +406,6 @@ export function buildRoof(scene) {
     parasol(decor, table);
   }
   for (const point of planters) planter(decor, point);
-  box(decor, surfaces.wood, bench.x, .4, bench.z, bench.width - .02, .07, bench.depth, true);
 
   const seatingTargets = scenes.rooftop.zones[0].seats.map(seat => buildSeat(scene, seat));
 
