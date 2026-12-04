@@ -22,10 +22,10 @@ const NAV = [
 ]
 
 const ROUTES = [
-  { icon: '🚀', title: '路线 A · 做出第一个产品（4 周）', desc: '01 学习地图 → 04 核心知识（只看 M1/M2）→ 05 工作流 → 06 项目实战（项目 1）→ 11 交付清单', chip: '每周 3-5 小时' },
+  { icon: '🚀', title: '路线 A · 做出第一个产品（4 周）', desc: '01 学习地图 → 04 核心知识（只看 M1/M2）→ 05 工作流 → 06 项目实战（练习 1 · 单页小游戏）→ 11 交付清单', chip: '每周 3-5 小时' },
   { icon: '📚', title: '路线 B · 系统掌握 Vibe Coding（8 周）', desc: '全部模块按顺序学习，每学完一个模块做一次小练习。', chip: '每周 5-8 小时' },
   { icon: '⚡', title: '路线 C · 开发者提效（2 周）', desc: '05 工作流 → 08 Prompt 模板库 → 09 问题排查 → 07 工具链', chip: '每周 2-3 小时' },
-  { icon: '🤖', title: '路线 D · 做 AI 产品 / Agent（6 周）', desc: '04 核心知识（M3/M4）→ 06 项目实战（项目 4）→ 07 工具链', chip: '需要一定基础' },
+  { icon: '🤖', title: '路线 D · 做 AI 产品 / Agent（6 周）', desc: '04 核心知识（M3/M4）→ 06 项目实战（练习 4 · 旅行规划 Agent）→ 07 工具链', chip: '需要一定基础' },
 ]
 
 const STAGES = [
@@ -79,6 +79,23 @@ async function loadData(name) {
   } catch (e) { console.warn('load', name, e); return [] }
 }
 
+function ProjectCard({ p, badge }) {
+  return (
+    <div className="card">
+      <span className="num-badge" style={{ color: p.color }}>{badge}</span>
+      <div style={{ height: 90, borderRadius: 12, background: p.grad || 'linear-gradient(135deg,#e8ecff,#f6f0ff)', margin: '10px 0' }} />
+      <h3>{p.title}</h3><p>{p.desc}</p>
+      {p.chips?.map((c) => <span className="chip" key={c}>{c}</span>)}
+      {p.prep?.length > 0 && (<><p style={{ marginTop: 10 }}><b>要做的准备：</b></p><p>{p.prep.map((x) => '· ' + x).join('　')}</p></>)}
+      {p.href && (
+        <div style={{ marginTop: 14 }}>
+          <a className="btn light" href={import.meta.env.BASE_URL + p.href} target="_blank" rel="noreferrer">打开 Demo ↗</a>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function App() {
   const route = useMemo(() => location.hash.replace(/^#\/?/, ''), [])
   const [view, setView] = useState(route === 'admin' ? 'admin' : 'main')
@@ -104,6 +121,9 @@ export default function App() {
   const navProgress = NAV.flatMap((g) => g.items).find((n) => n.s === section)?.p || 0
   const pct = Math.min(100, navProgress + Math.round(done.length / DEFAULT_CHECKS.length * 30))
   const isAdmin = view === 'admin'
+  // 已接入的真实项目（带 Demo 地址）单独分组，不打乱 4 个练习项目的编号。
+  const integratedProjects = data.projects.filter((p) => p.group === 'integrated' || p.href)
+  const practiceProjects = data.projects.filter((p) => !(p.group === 'integrated' || p.href))
 
   if (isAdmin) return <Admin onExit={() => go(section)} />
 
@@ -260,18 +280,27 @@ export default function App() {
             <section className="section">
               <p className="kicker">06 / PROJECT STUDIO</p>
               <h1>项目实战：从小作品到完整产品</h1>
-              <p className="lead">{data.projects.length} 个 Hands-on Project。按顺序做，每完成一个项目，你的工作流就更熟练一次。</p>
-              <div className="grid g2">
-                {data.projects.map((p, i) => (
-                  <div className="card" key={i}>
-                    <span className="num-badge" style={{ color: p.color }}>PROJECT {String(i + 1).padStart(2, '0')}</span>
-                    <div style={{ height: 90, borderRadius: 12, background: p.grad || 'linear-gradient(135deg,#e8ecff,#f6f0ff)', margin: '10px 0' }} />
-                    <h3>{p.title}</h3><p>{p.desc}</p>
-                    {p.chips?.map((c) => <span className="chip" key={c}>{c}</span>)}
-                    {p.prep?.length > 0 && (<><p style={{ marginTop: 10 }}><b>要做的准备：</b></p><p>{p.prep.map((x) => '· ' + x).join('　')}</p></>)}
+              <p className="lead">先看已接入的真实项目，再按顺序完成 {practiceProjects.length} 个 Hands-on Project。每完成一个项目，你的工作流就更熟练一次。</p>
+              {integratedProjects.length > 0 && (
+                <>
+                  <h2 className="!mt-6 !mb-1">已接入的真实项目</h2>
+                  <p className="lead">工作台里已经跑起来的项目，点开就能体验。</p>
+                  <div className="grid g2">
+                    {integratedProjects.map((p) => <ProjectCard key={p.title} p={p} badge="LIVE DEMO" />)}
                   </div>
-                ))}
-              </div>
+                </>
+              )}
+              {practiceProjects.length > 0 && (
+                <>
+                  <h2 className="!mt-8 !mb-1">练习项目 · 按顺序做</h2>
+                  <p className="lead">从最小的作品开始，逐步做到完整产品。</p>
+                  <div className="grid g2">
+                    {practiceProjects.map((p, i) => (
+                      <ProjectCard key={p.title} p={p} badge={'PROJECT ' + (p.no || String(i + 1).padStart(2, '0'))} />
+                    ))}
+                  </div>
+                </>
+              )}
               <div className="next"><button className="btn" onClick={() => go('stack')}>查看工具与技术栈 →</button></div>
             </section>
           )}

@@ -1,0 +1,502 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { destinations, floor, inside, meeting, meetingWalls, workArea, desks, seatApproaches, seatsById } from './layout.js';
+import { canWalk, findPath } from './navigation.js';
+import { buildAvatar, buildOffice, poseAvatar } from './office.js';
+import { connectOffice } from './multiplayer.js';
+import { cleanVisitorName, visitorNameLimit } from './visitor.js';
+import { addEveningLight } from './finishes.js';
+import './style.css';
+
+const viewport = document.querySelector('#scene');
+const status = document.querySelector('#location');
+const roomStatus = document.querySelector('#room-status');
+const reset = document.querySelector('#reset-camera');
+const viewMode = document.querySelector('#view-mode');
+const form = document.querySelector('#visitor-form');
+const nameInput = document.querySelector('#visitor-name');
+const nameError = document.querySelector('#name-error');
+
+nameInput.addEventListener('input', () => {
+  nameInput.removeAttribute('aria-invalid');
+  nameError.hidden = true;
+});
+
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  const name = cleanVisitorName(nameInput.value);
+  if (!name || Array.from(name).length > visitorNameLimit) {
+    nameError.textContent = name ? `姓名最多 ${visitorNameLimit} 个字符。` : '请填写访客姓名。';
+    nameError.hidden = false;
+    nameInput.setAttribute('aria-invalid', 'true');
+    nameInput.focus();
+    return;
+  }
+
+  document.querySelector('#entry').hidden = true;
+  document.querySelector('#office').hidden = false;
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+  } catch {
+    document.querySelector('#error').hidden = false;
+    roomStatus.textContent = '3D 视图不可用';
+    for (const button of [reset, viewMode]) button.disabled = true;
+    return;
+  }
+  start(renderer, name);
+});
+
+function start(renderer, name) {
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.18;
+  renderer.domElement.setAttribute('aria-label', '三维办公室');
+  renderer.domElement.tabIndex = 0;
+  viewport.append(renderer.domElement);
+  renderer.domElement.focus({ preventScroll: true });
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 110);
+  const followCamera = new THREE.PerspectiveCamera(78, 1, .06, 90);
+  const orbit = new OrbitControls(camera, renderer.domElement);
+  orbit.enableRotate = false;
+  orbit.enablePan = false;
+  orbit.minZoom = .72;
+  orbit.maxZoom = 1.55;
+  const defaultYaw = -1.95, fixedPitch = -.25, eyeHeight = 1.65, followDistance = 2.5;
+  let following = true, yaw = defaultYaw;
+
+  const cameraBounds = floor.map(([x, z], index) => {
+    const [nextX, nextZ] = floor[(index + 1) % floor.length];
+    const inward = new THREE.Vector2(z - nextZ, nextX - x).normalize();
+    return { inward, limit: inward.x * x + inward.y * z + .19 };
+  });
+
+  function updateFollowCamera() {
+    const backX = -Math.sin(yaw), backZ = -Math.cos(yaw);
+    let distance = followDistance;
+    // The floor outline is convex, so each wall bounds the backward ray independently.
+    for (const { inward, limit } of cameraBounds) {
+      const towardWall = -(inward.x * backX + inward.y * backZ);
+      if (towardWall <= 0) continue;
+      const clearance = inward.x * position.x + inward.y * position.z - limit;
+      distance = Math.min(distance, clearance / towardWall);
+    }
+    followCamera.position.set(
+      position.x + backX * distance,
+      eyeHeight,
+      position.z + backZ * distance,
+    );
+    avatar.root.visible = distance >= .47;
+    followCamera.rotation.set(fixedPitch, yaw + Math.PI, 0, 'YXZ');
+    followCamera.updateMatrixWorld();
+  }
+
+  function resetView() {
+    orbit.enabled = !following;
+    building.visible = following;
+    if (following) {
+      yaw = seated ? avatar.body.rotation.y : defaultYaw;
+      updateFollowCamera();
+      return;
+    }
+    avatar.root.visible = true;
+    orbit.target.set(.2, 0, 0);
+    camera.position.set(.2, 27, 18);
+    camera.zoom = 1;
+    camera.updateProjectionMatrix();
+    orbit.update();
+  }
+
+  addEveningLight(scene);
+
+  const { seatingTargets, building } = buildOffice(scene);
+  const colors = ['#138d77', '#bc6a43', '#545ea7', '#97618e', '#376c98', '#a1702d'];
+  const visitorColor = number => colors[(number - 1) % colors.length];
+  let ownColor = colors[0];
+  const avatar = buildAvatar(scene, { color: ownColor, label: name });
+  avatar.root.position.set(destinations.entry.point[0], 0, destinations.entry.point[1]);
+  avatar.body.rotation.y = yaw;
+
+  const trail = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: '#43d4ad', dashSize: .18, gapSize: .15 }));
+  trail.visible = false;
+  trail.frustumCulled = false;
+  scene.add(trail);
+  const marker = new THREE.Group();
+  const destinationRing = new THREE.Mesh(new THREE.RingGeometry(.35, .44, 40),
+    new THREE.MeshBasicMaterial({ color: '#43d4ad', side: THREE.DoubleSide }));
+  const markerCenter = new THREE.Mesh(new THREE.CircleGeometry(.10, 20),
+    new THREE.MeshBasicMaterial({ color: '#43d4ad', side: THREE.DoubleSide }));
+  marker.add(destinationRing, markerCenter);
+  marker.rotation.x = -Math.PI / 2;
+  marker.visible = false;
+  scene.add(marker);
+
+  const map = createMap();
+  let route = [];
+  let pendingSeat = null, seated = null, markerUntil = 0;
+  let awaitingSeat = null, seatRequest = 0, noticeUntil = 0;
+  const position = avatar.root.position;
+  const direction = new THREE.Vector2();
+  const forward = new THREE.Vector2();
+  const pressed = new Set();
+  const motionKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']);
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const pointer = new THREE.Vector2();
+  const worldPoint = new THREE.Vector3();
+  const ray = new THREE.Raycaster();
+  const peers = new Map();
+
+  const network = connectOffice(name, {
+    onStatus(message) {
+      if (roomStatus.textContent !== message) roomStatus.textContent = message;
+    },
+    onJoin(player) {
+      route = [];
+      pendingSeat = seated = awaitingSeat = null;
+      marker.visible = false;
+      ownColor = visitorColor(player.number);
+      avatar.setColor(ownColor);
+      position.set(player.x, 0, player.z);
+      avatar.body.rotation.y = player.heading;
+      if (following) updateFollowCamera();
+      updateRoute();
+    },
+    onPeers(players) {
+      const present = new Set();
+      for (const [id, player] of players) {
+        present.add(id);
+        let peer = peers.get(id);
+        if (!peer) {
+          const color = visitorColor(player.number);
+          const character = buildAvatar(scene, { color, label: player.name });
+          character.root.position.set(player.x, 0, player.z);
+          character.body.rotation.y = player.heading;
+          peer = { character, color, seatId: '', player };
+          peers.set(id, peer);
+        }
+        peer.player = player;
+      }
+      for (const [id, peer] of peers) {
+        if (present.has(id)) continue;
+        peer.character.dispose();
+        peers.delete(id);
+      }
+    },
+    onSeatResult(result) {
+      if (!awaitingSeat || (!result.disconnected && result.request !== awaitingSeat.request)) return;
+      const request = awaitingSeat;
+      awaitingSeat = null;
+      if (result.accepted || result.disconnected) sit(request);
+      else noticeUntil = performance.now() + 2300;
+    },
+  });
+
+  function updateRoute() {
+    trail.visible = route.length > 0;
+    if (!route.length) return;
+    trail.geometry.dispose();
+    trail.geometry = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(position.x, .047, position.z),
+      ...route.map(([x, z]) => new THREE.Vector3(x, .047, z)),
+    ]);
+    trail.computeLineDistances();
+  }
+
+  function stand() {
+    if (seated || awaitingSeat) network.stand();
+    awaitingSeat = null;
+    if (seated) {
+      const [x, z] = seated.approach;
+      position.set(x, 0, z);
+      seated = null;
+    }
+    noticeUntil = 0;
+  }
+
+  function sit(target) {
+    seated = target;
+    position.set(target.seat.x, 0, target.seat.z);
+    avatar.body.rotation.y = target.seat.facing === 1 ? 0 : Math.PI;
+    if (following) yaw = avatar.body.rotation.y;
+  }
+
+  function goTo(point, seat = null) {
+    if (seat && seated?.seat === seat) return true;
+    const nextRoute = findPath(seated?.approach ?? [position.x, position.z], point);
+    if (!nextRoute.length) return false;
+    stand();
+    pressed.clear();
+    route = nextRoute;
+    pendingSeat = seat ? { seat, approach: point } : null;
+    marker.position.set(point[0], .051, point[1]);
+    marker.visible = true;
+    markerUntil = Infinity;
+    updateRoute();
+    return true;
+  }
+
+  function sitAt(hit) {
+    const seats = [...hit.object.userData.seats].sort((a, b) =>
+      Math.hypot(a.x - hit.point.x, a.z - hit.point.z) - Math.hypot(b.x - hit.point.x, b.z - hit.point.z));
+    const occupied = new Set([...peers.values()].map(({ player }) => player.seatId));
+    for (const seat of seats) {
+      if (occupied.has(seat.id)) continue;
+      for (const approach of seatApproaches(seat)) {
+        if (goTo(approach, seat)) return;
+      }
+    }
+    if (seats.every(seat => occupied.has(seat.id))) noticeUntil = performance.now() + 2300;
+  }
+
+  window.addEventListener('keydown', event => {
+    if (!motionKeys.has(event.code) || event.metaKey || event.ctrlKey || event.altKey) return;
+    event.preventDefault();
+    stand();
+    pressed.add(event.code);
+    if (route.length) {
+      route = [];
+      pendingSeat = null;
+      marker.visible = false;
+      updateRoute();
+    }
+  });
+  window.addEventListener('keyup', event => pressed.delete(event.code));
+  window.addEventListener('blur', () => pressed.clear());
+
+  let click = null;
+  const canvas = renderer.domElement;
+  function aim(event) {
+    const rect = canvas.getBoundingClientRect();
+    pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, 1 - (event.clientY - rect.top) / rect.height * 2);
+    ray.setFromCamera(pointer, following ? followCamera : camera);
+    return ray.intersectObjects(seatingTargets, true)[0];
+  }
+
+  canvas.addEventListener('pointerdown', event => {
+    if (click) {
+      click = null;
+      return;
+    }
+    if (event.isPrimary && event.button === 0) {
+      click = { id: event.pointerId, x: event.clientX, y: event.clientY, yaw, dragged: false };
+      if (following) canvas.setPointerCapture(event.pointerId);
+    }
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (!click) {
+      if (event.pointerType === 'mouse' && !event.buttons) canvas.classList.toggle('can-sit', Boolean(aim(event)));
+      return;
+    }
+    if (event.pointerId !== click.id) return;
+    const dx = event.clientX - click.x, dy = event.clientY - click.y;
+    if (Math.hypot(dx, dy) > 6) click.dragged = true;
+    if (following && click.dragged) {
+      yaw = click.yaw - dx * .0045;
+      updateFollowCamera();
+    }
+  });
+  canvas.addEventListener('pointercancel', () => { click = null; });
+  canvas.addEventListener('pointerup', event => {
+    if (!click || click.id !== event.pointerId) return;
+    const dragged = click.dragged;
+    click = null;
+    if (dragged) return;
+    const hit = aim(event);
+    if (hit) {
+      sitAt(hit);
+      return;
+    }
+    if (ray.ray.intersectPlane(plane, worldPoint)) goTo([worldPoint.x, worldPoint.z]);
+  });
+
+  function resize() {
+    const width = viewport.clientWidth, height = viewport.clientHeight;
+    if (!width || !height) return;
+    const ratio = width / height;
+    const view = Math.max(16.2, 27 / ratio);
+    Object.assign(camera, { left: -view * ratio / 2, right: view * ratio / 2, top: view / 2, bottom: -view / 2 });
+    camera.updateProjectionMatrix();
+    followCamera.aspect = ratio;
+    // Keep the avatar in frame without narrowing the horizontal view on desktop.
+    const verticalFov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(39)) / ratio));
+    followCamera.fov = THREE.MathUtils.clamp(verticalFov, 44, 99);
+    followCamera.updateProjectionMatrix();
+    renderer.setSize(width, height);
+  }
+  viewMode.addEventListener('click', () => {
+    following = !following;
+    viewMode.textContent = following ? '全景视角' : '近身视角';
+    resetView();
+  });
+  reset.addEventListener('click', resetView);
+  new ResizeObserver(resize).observe(viewport);
+  resize();
+  resetView();
+
+  function faceDirection(seconds) {
+    const heading = Math.atan2(direction.x, direction.y);
+    const delta = heading - avatar.body.rotation.y;
+    const angle = Math.atan2(Math.sin(delta), Math.cos(delta));
+    const maxTurn = seconds * 11;
+    avatar.body.rotation.y += THREE.MathUtils.clamp(angle, -maxTurn, maxTurn);
+    return Math.abs(angle) <= maxTurn;
+  }
+
+  function walk(seconds) {
+    if (!seconds) return;
+    const step = seconds * 3.6;
+    if (pressed.size) {
+      const x = Number(pressed.has('KeyD') || pressed.has('ArrowRight')) - Number(pressed.has('KeyA') || pressed.has('ArrowLeft'));
+      const z = Number(pressed.has('KeyW') || pressed.has('ArrowUp')) - Number(pressed.has('KeyS') || pressed.has('ArrowDown'));
+      if (following) forward.set(Math.sin(yaw), Math.cos(yaw));
+      else forward.set(0, -1);
+      direction.set(forward.x * z - forward.y * x, forward.y * z + forward.x * x).normalize().multiplyScalar(step);
+      if (!canWalk(position.x + direction.x, position.z)) direction.x = 0;
+      if (!canWalk(position.x + direction.x, position.z + direction.y)) direction.y = 0;
+      if (!direction.lengthSq() || !faceDirection(seconds)) return;
+      position.x += direction.x;
+      position.z += direction.y;
+      return;
+    }
+    if (!route.length) return;
+    const [x, z] = route[0];
+    direction.set(x - position.x, z - position.z).clampLength(0, step);
+    if (direction.lengthSq() > 1e-8 && !faceDirection(seconds)) return;
+    position.x += direction.x;
+    position.z += direction.y;
+    if (Math.hypot(x - position.x, z - position.z) < .0001) {
+      route.shift();
+      updateRoute();
+      if (!route.length) {
+        markerUntil = performance.now() + 620;
+        if (pendingSeat) {
+          const target = pendingSeat;
+          pendingSeat = null;
+          if (network.online) {
+            awaitingSeat = { ...target, request: ++seatRequest };
+            network.pose(position.x, position.z, avatar.body.rotation.y, true);
+            network.sit(target.seat.id, awaitingSeat.request);
+          } else sit(target);
+        }
+      }
+    } else {
+      const vertices = trail.geometry.attributes.position;
+      vertices.setXYZ(0, position.x, .047, position.z);
+      vertices.needsUpdate = true;
+    }
+  }
+
+  let last = 0;
+  renderer.setAnimationLoop(time => {
+    const seconds = last ? Math.min((time - last) / 1000, .04) : 0;
+    last = time;
+    const x = position.x, z = position.z;
+    walk(seconds);
+    if (following) updateFollowCamera();
+    else orbit.update();
+    const distance = Math.hypot(x - position.x, z - position.z);
+    poseAvatar(avatar, distance, seated?.seat, seconds);
+    if (!seated && !awaitingSeat) network.pose(position.x, position.z, avatar.body.rotation.y);
+    for (const peer of peers.values()) {
+      const { character, player } = peer;
+      const current = character.root.position;
+      const beforeX = current.x, beforeZ = current.z;
+      if (peer.seatId !== player.seatId) {
+        current.set(player.x, 0, player.z);
+        peer.seatId = player.seatId;
+      } else {
+        current.x = THREE.MathUtils.damp(current.x, player.x, 16, seconds);
+        current.z = THREE.MathUtils.damp(current.z, player.z, 16, seconds);
+      }
+      const angle = player.heading - character.body.rotation.y;
+      character.body.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * Math.min(seconds * 16, 1);
+      poseAvatar(character, Math.hypot(current.x - beforeX, current.z - beforeZ), seatsById.get(peer.seatId), seconds);
+    }
+
+    if (marker.visible) {
+      marker.visible = performance.now() < markerUntil;
+      destinationRing.scale.setScalar(1 + Math.sin(time / 140) * .12);
+    }
+    const here = inside([position.x, position.z], meeting) ? destinations.meeting.label
+      : inside([position.x, position.z], workArea) ? destinations.desks.label
+      : position.x > 6 && position.z > 1 ? destinations.entry.label : '走廊';
+    const message = performance.now() < noticeUntil ? '座位暂时不可用'
+      : seated ? '已坐下 · ' + seated.seat.label
+      : awaitingSeat ? '正在确认座位'
+      : pendingSeat ? '前往' + pendingSeat.seat.label
+      : route.length ? '正在前往标记' : here;
+    if (status.textContent !== message) status.textContent = message;
+    map(position.x, position.z, ownColor, route, peers.values());
+    renderer.render(scene, following ? followCamera : camera);
+  });
+}
+
+function createMap() {
+  const canvas = document.querySelector('#map');
+  const context = canvas.getContext('2d');
+  const backdrop = document.createElement('canvas');
+  backdrop.width = canvas.width;
+  backdrop.height = canvas.height;
+  const ink = backdrop.getContext('2d');
+  const mx = x => 13 + (x + 10) * 15.3;
+  const mz = z => 12 + (z + 6) * 15.3;
+
+  function polygon(points, fill, stroke) {
+    ink.beginPath();
+    for (const [x, z] of points) ink.lineTo(mx(x), mz(z));
+    ink.closePath();
+    ink.fillStyle = fill;
+    ink.fill();
+    if (stroke) {
+      ink.strokeStyle = stroke;
+      ink.lineWidth = 2;
+      ink.stroke();
+    }
+  }
+  polygon(floor, '#e5e6d8', '#9eb2a4');
+  polygon(workArea, '#e0cfad');
+  polygon(meeting, '#a8ccbb');
+  ink.strokeStyle = '#648b7d';
+  ink.lineWidth = 2;
+  for (const [[ax, az], [bx, bz]] of meetingWalls) {
+    ink.beginPath();
+    ink.moveTo(mx(ax), mz(az));
+    ink.lineTo(mx(bx), mz(bz));
+    ink.stroke();
+  }
+  ink.fillStyle = '#9c785c';
+  for (const { x, z } of desks) ink.fillRect(mx(x) - 9, mz(z) - 3, 18, 6);
+
+  return (x, z, ownColor, route, peers) => {
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(backdrop, 0, 0);
+    if (route.length) {
+      context.beginPath();
+      context.moveTo(mx(x), mz(z));
+      for (const [px, pz] of route) context.lineTo(mx(px), mz(pz));
+      context.setLineDash([4, 4]);
+      context.lineWidth = 2;
+      context.strokeStyle = '#147d68';
+      context.stroke();
+      context.setLineDash([]);
+    }
+    for (const { character, color } of peers) {
+      context.beginPath();
+      context.arc(mx(character.root.position.x), mz(character.root.position.z), 5, 0, Math.PI * 2);
+      context.fillStyle = color;
+      context.fill();
+    }
+    context.beginPath();
+    context.arc(mx(x), mz(z), 6, 0, Math.PI * 2);
+    context.fillStyle = ownColor;
+    context.fill();
+    context.lineWidth = 2;
+    context.strokeStyle = '#fffef7';
+    context.stroke();
+  };
+}

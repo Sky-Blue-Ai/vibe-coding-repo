@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#eef3ed">
+  <title>办公室漫游</title>
+  <!-- 多人联机服务地址：仅通过全局变量配置，由部署方在入口 module 之前设置。
+       出于安全考虑不支持 URL 参数（?server= 会把访客昵称发送到任意地址）。
+       例：<script>window.F11_OFFICE_SERVER = 'wss://office.example.com'</script> -->
+</head>
+<body>
+  <main id="entry" class="entry" aria-labelledby="entry-title">
+    <form id="visitor-form" class="visitor-form" novalidate>
+      <h1 id="entry-title">进入办公室</h1>
+      <label for="visitor-name">访客姓名</label>
+      <input id="visitor-name" name="name" autocomplete="nickname" aria-describedby="name-hint name-error" required>
+      <p id="name-hint" class="name-hint">姓名会显示在角色背上，最多 12 个字符。</p>
+      <p id="name-error" class="name-error" role="alert" hidden></p>
+      <button type="submit">进入 3D 场景</button>
+    </form>
+  </main>
+  <main id="office" class="viewport" aria-label="3D 办公室" hidden>
+    <div id="scene"></div>
+    <div class="scene-status">
+      <div class="location" role="status"><span class="location-dot"></span><span id="location">走廊入口</span></div>
+      <div id="room-status" class="room-status" role="status">连接多人房间…</div>
+    </div>
+    <div class="camera-tools" aria-label="视图控制">
+      <button id="view-mode" type="button">全景视角</button>
+      <button id="reset-camera" type="button">重置视角</button>
+    </div>
+    <div class="map-card">
+      <span class="map-title">楼层小地图</span>
+      <canvas id="map" width="340" height="210" aria-label="当前角色位置"></canvas>
+    </div>
+    <p id="error" class="error" hidden>当前浏览器无法启动 3D 视图。请在启用 WebGL 的浏览器中打开。</p>
+  </main>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
