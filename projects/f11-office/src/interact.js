@@ -1,6 +1,6 @@
 // 互动物件的白名单、中心点与同步校验。
 // 纯数据 / 纯函数，不依赖 three 或 DOM，客户端与服务端共用：
-// 客户端用它做本地距离判断，服务端用同一份中心点做权威校验，
+// 客户端用它做本地距离判断，服务端用同一份中心点校验，
 // 避免两边各写一套 2m 边界后出现「本地能点、服务端拒绝」。
 
 export const interactionRadius = 2.0;
@@ -24,7 +24,7 @@ export function interactAction(objectId) {
   return interactObjects[objectId]?.actions[0] ?? '';
 }
 
-// 服务端权威校验：白名单 → 动作 → 坐标 → 距离。
+// 服务端校验：白名单 → 动作 → 坐标 → 距离。
 // 返回 { ok, object } 或 { ok: false, reason }；reason 只用于调试与拒绝提示。
 export function validateInteract({ objectId, action, x, z, radius = interactionRadius } = {}) {
   if (typeof objectId !== 'string' || !Object.hasOwn(interactObjects, objectId)) {

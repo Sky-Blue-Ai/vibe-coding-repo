@@ -67,6 +67,13 @@ export function createProjectorToggle({ lambda = 5 } = {}) {
   });
   return {
     toggle() { target = target ? 0 : 1; return target; },
+    // 幂等 setter：场景重建后直接把目标/进度对齐到权威状态，
+    // 避免用 toggle 猜测新旧状态（单机切走再切回时本地没有旧视觉）。
+    setLowered(lowered, { immediate = false } = {}) {
+      target = lowered ? 1 : 0;
+      if (immediate) progress = target;
+      return target;
+    },
     update(seconds) {
       if (Math.abs(progress - target) < .001) {
         progress = target;

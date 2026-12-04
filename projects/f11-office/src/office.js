@@ -424,7 +424,9 @@ function coffeeMachine(parent) {
   }
 
   const cycle = createCoffeeCycle();
+  let starts = 0;
   function start() {
+    starts += 1;
     cycle.start();
     cup.visible = true;
     cup.scale.setScalar(cycle.cupScale);
@@ -440,8 +442,12 @@ function coffeeMachine(parent) {
       puff.material.opacity = state.steamVisible ? Math.max(0, .32 * (1 - rise)) : 0;
     });
   }
-  // active 只用于测试/调试观察动画是否在播放（B4 双客户端验证）。
-  return { group, start, update, get active() { return cycle.active; } };
+  // active / starts 只用于测试/调试观察动画是否播放（B4 双客户端验证）。
+  return {
+    group, start, update,
+    get active() { return cycle.active; },
+    get starts() { return starts; },
+  };
 }
 
 function waterDispenser(parent) {
@@ -521,7 +527,13 @@ function projectorScreen(parent) {
     bar.position.y = 2.52 - 1.1 * current.progress;
     bar.visible = current.progress > .02;
   }
-  return { group, toggle, update, get lowered() { return state.lowered; } };
+  return {
+    group,
+    toggle,
+    setLowered: (lowered, options) => state.setLowered(lowered, options),
+    update,
+    get lowered() { return state.lowered; },
+  };
 }
 
 // 地签纹理只画一次并缓存；它们和 makeFinishes 一样是长期资源。
@@ -836,7 +848,8 @@ export function buildOffice(scene) {
   const lightSwitch = interactive(wallSwitch(scene), 'lights');
   const features = {
     coffee, water, projector,
-    setSwitchOn: lightSwitch.setOn,
+    setLights: lightSwitch.setOn,
+    setLowered: (lowered, options) => projector.setLowered(lowered, options),
     update(seconds) {
       coffee.update(seconds);
       water.update(seconds);

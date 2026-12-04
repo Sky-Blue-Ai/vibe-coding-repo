@@ -11,6 +11,9 @@ import { cleanVisitorName, visitorNameLimit } from './visitor.js';
 import {
   defaultInteractState, interactAction, interactObjects, interactionRadius, nextInteractState,
 } from './interact.js';
+import {
+  applyInteractState as applyInteractView, localInteractResponse, syncSceneInteractState,
+} from './interactView.js';
 import { periodName } from './props.js';
 import { addEveningLight } from './finishes.js';
 import './style.css';
@@ -121,7 +124,7 @@ function start(renderer, name) {
   // ── 场景状态 ────────────────────────────────────────────
   // 切换场景时重建 world 里的全部内容：几何体 / 碰撞网格 / 座位 / 小地图 / 角色；
   // 天空与灯光装置常驻。办公室与天台的数据、寻路实例互不共享。
-  const noopFeatures = { update() {}, setSwitchOn() {} };
+  const noopFeatures = { update() {}, setLights() {}, setLowered() {} };
   const colors = ['#138d77', '#bc6a43', '#545ea7', '#97618e', '#376c98', '#a1702d'];
   const visitorColor = number => colors[(number - 1) % colors.length];
   let ownColor = colors[0];
@@ -145,6 +148,10 @@ function start(renderer, name) {
   let interactState = { ...defaultInteractState };
   let route = [], pendingSeat = null, seated = null, awaitingSeat = null;
   let markerUntil = 0, seatRequest = 0, noticeUntil = 0;
+  // DEV 调试：最近一次 interact-result，供双客户端脚本断言限流 / 距离拒绝。
+  let lastInteractResult = null;
+  // DEV 调试：最近收到的 interact 广播，供脚本核对发起者 / 同场景播放。
+  const remoteInteracts = [];
   let interactionNotice = { text: '', until: 0 };
   let network = null;
   const position = new THREE.Vector3();
@@ -283,11 +290,10 @@ function start(renderer, name) {
       // 新增区域的隔断随主建筑一起在远景模式隐藏，家具和地签保留。
       building.add(zoneLayer.building);
       lighting.setCity(building.userData.city);
-      lighting.setInterior(interactState.lightsOn);
-      features.setSwitchOn(interactState.lightsOn);
+      // 无条件恢复灯 / 投影幕：单机切走再切回时本地视觉已随场景销毁，
+      // 不能只在联机时恢复，也不能用 toggle 推断旧状态。
+      syncSceneInteractState(interactState, { lighting, features });
       interiorGlowLevel = interactState.lightsOn ? 1 : 0;
-      // 联机重连可能重建办公室：投影幕要恢复到服务端状态。
-      if (network?.online && interactState.screenLowered) features.projector.toggle();
     } else {
       const roof = buildRoof(world);
       building = roof.building;
@@ -424,21 +430,9 @@ function start(renderer, name) {
   }
 
   // 把灯 / 投影幕状态写到当前场景的视觉对象上；状态相同则不重复触发动画。
+  // 纯逻辑与环境无关，见 interactView.js 的单测。
   function applyInteractState(state) {
-    if (!state) return;
-    const previous = interactState;
-    const lightsOn = typeof state.lightsOn === 'boolean' ? state.lightsOn : previous.lightsOn;
-    const screenLowered = typeof state.screenLowered === 'boolean' ? state.screenLowered : previous.screenLowered;
-    if (lightsOn === previous.lightsOn && screenLowered === previous.screenLowered) return;
-    interactState = { lightsOn, screenLowered };
-    if (lightsOn !== previous.lightsOn) {
-      lighting.setInterior(lightsOn);
-      features.setSwitchOn(lightsOn);
-    }
-    if (screenLowered !== previous.screenLowered && features.projector
-      && features.projector.lowered !== screenLowered) {
-      features.projector.toggle();
-    }
+    interactState = applyInteractView(interactState, state, { lighting, features });
   }
 
   function interactNotice(id) {
@@ -448,16 +442,24 @@ function start(renderer, name) {
     return interactState.lightsOn ? '灯光 · 已打开' : '灯光 · 已关闭';
   }
 
-  // 本地先乐观执行，再发给服务端；服务端广播会用权威状态校正。
-  // 单机模式 network.interact 返回 false，表现与以前完全一致。
+  // 点击后的本地表现：灯 / 投影幕乐观应用（服务端拒绝时回滚），
+  // 咖啡机 / 饮水机在联机时不本地播放，等服务端广播（含发给发起者）；
+  // 单机模式 network.interact 返回 false，表现与以前一致。
+  function playPulse(id) {
+    if (id === 'coffee') features.coffee?.start();
+    else if (id === 'water') features.water?.start();
+  }
+
   function activate(id) {
     const action = interactAction(id);
     if (!action) return;
-    if (id === 'coffee') features.coffee?.start();
-    else if (id === 'water') features.water?.start();
-    else applyInteractState(nextInteractState(interactState, id));
-    notify(interactNotice(id));
-    if (network?.online) {
+    const online = Boolean(network?.online);
+    const response = localInteractResponse(id, { online });
+    if (response.playPulse) playPulse(id);
+    if (response.applyState) applyInteractState(nextInteractState(interactState, id));
+    // 在线 pulse 的提示也等服务端广播，被限流拒绝时不会出现假提示。
+    if (response.playPulse || response.applyState) notify(interactNotice(id));
+    if (online) {
       // 先强制上报一次坐标：服务端按自己已知的 pose 判距离，
       // 避免 15Hz 位置同步的滞后把真实的 2m 内操作误判成过远。
       network.pose(position.x, position.z, avatar.body.rotation.y, true);
@@ -465,16 +467,27 @@ function start(renderer, name) {
     }
   }
 
-  // 其他玩家触发的互动：短时动画直接播放，灯 / 投影幕应用服务端状态。
+  // 其他玩家（以及联机时自己）触发的互动：短时动画直接播放，
+  // 灯 / 投影幕应用服务端状态。
   function onRemoteInteract(message) {
     if (!message || typeof message !== 'object') return;
+    if (debug) {
+      remoteInteracts.push({
+        objectId: message.objectId,
+        event: message.event ?? '',
+        state: message.state ?? null,
+        sessionId: message.sessionId ?? '',
+      });
+      if (remoteInteracts.length > 12) remoteInteracts.shift();
+    }
     if (message.event === 'start') {
+      const own = message.sessionId === network?.sessionId;
       if (message.objectId === 'coffee') {
         features.coffee?.start();
-        notify('咖啡机 · 有人正在出咖啡');
+        notify(own ? '咖啡机 · 正在出咖啡' : '咖啡机 · 有人正在出咖啡');
       } else if (message.objectId === 'water') {
         features.water?.start();
-        notify('饮水机 · 有人接水中');
+        notify(own ? '饮水机 · 接水中' : '饮水机 · 有人接水中');
       }
       return;
     }
@@ -552,6 +565,7 @@ function start(renderer, name) {
     // 服务端拒绝时把乐观更新回滚到权威状态；距离外操作不会影响其他玩家。
     onInteractResult(result) {
       if (!result || result.accepted !== false) return;
+      lastInteractResult = { ...result };
       if (result.state) applyInteractState(result.state);
       notify(result.reason === 'too-far' ? '互动未同步 · 距离过远'
         : result.reason === 'rate-limit' ? '互动未同步 · 操作太频繁'
@@ -817,8 +831,11 @@ function start(renderer, name) {
       hour: lighting.hour,
       screenLowered: features.projector?.lowered ?? false,
       coffeeActive: features.coffee?.active ?? false,
+      coffeeStarts: features.coffee?.starts ?? 0,
       waterActive: features.water?.active ?? false,
       interact: { ...interactState },
+      lastInteractResult,
+      remoteInteracts: [...remoteInteracts],
     });
     window.__f11setTime = setTime;
     // DEV-only：绕过鼠标射线直接触发互动，供双客户端脚本验证同步。

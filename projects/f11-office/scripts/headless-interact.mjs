@@ -2,14 +2,17 @@
 // B4 浏览器双客户端检查（真实页面 + 真实 Colyseus 连接）：
 //   A 页面按咖啡机 / 切投影幕 / 开灯 → B 页面在 500ms 内出现对应状态；
 //   A 从 >2m 处操作 → 服务端拒绝，A 回滚、B 不变；
-//   A 刷新后 → 灯 / 投影幕恢复到服务端状态。
+//   A 刷新后 → 灯 / 投影幕恢复到服务端状态；
+//   限流拒绝时发起者本地不出现 ghost 动画；
+//   单机 office ↔ rooftop 切换后投影幕 / 灯状态恢复，第一次点击生效。
 //
-// 用法（需要一个空闲端口；5204 被占用时用 --port 5206）：
-//   node scripts/headless-interact.mjs --port 5206 --report /tmp/b4-browser.json \
+// 用法（脚本会先探测端口，被占用时直接报错，不会误连别的服务）：
+//   node scripts/headless-interact.mjs --port 5204 --report /tmp/b4-browser.json \
 //     --screenshot /tmp/b4-interact.png
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -88,6 +91,23 @@ class Cdp {
   close() { this.ws?.close(); }
 }
 
+// 端口必须是空闲的：若被别的 worktree 占用，直接报错退出，
+// 而不是连到别人的服务上产生「误连通过」。
+function portFree(value) {
+  return new Promise(resolve => {
+    const probe = net.createServer();
+    probe.once('error', () => resolve(false));
+    probe.once('listening', () => probe.close(() => resolve(true)));
+    probe.listen(value, '127.0.0.1');
+  });
+}
+
+async function assertPortFree(value) {
+  if (!(await portFree(value))) {
+    throw new Error(`端口 ${value} 已被占用（可能属于另一个 worktree）；请用 --port 指定一个空闲端口`);
+  }
+}
+
 async function launchServer() {
   const child = spawn(process.execPath, ['server/index.js', '--dev'], {
     cwd: projectRoot,
@@ -143,19 +163,29 @@ function makeEvaluator(cdp) {
   };
 }
 
-async function openVisitorPage(debugPort, name) {
+async function openVisitorPage(debugPort, name, { online = true } = {}) {
   const page = await createPage(debugPort);
   const cdp = new Cdp(page.webSocketDebuggerUrl);
   await cdp.connect();
   await cdp.send('Page.enable');
   await cdp.send('Runtime.enable');
   const evaluate = makeEvaluator(cdp);
+  if (!online) {
+    // 指向一个必然连不上的本机端口：页面稳定停在单人模式，场景按钮可用。
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `window.F11_OFFICE_SERVER = 'ws://127.0.0.1:1';`,
+    });
+  }
   const loaded = new Promise(resolve => cdp.on('Page.loadEventFired', resolve));
   await cdp.send('Page.navigate', { url: appUrl });
   await loaded;
   await submitName(evaluate, name);
   await waitFor(() => evaluate(`typeof window.__f11interact === 'function'`), 30000);
-  await waitFor(() => evaluate(`document.querySelector('#room-status').textContent.includes('人在线')`), 15000);
+  if (online) {
+    await waitFor(() => evaluate(`document.querySelector('#room-status').textContent.includes('人在线')`), 15000);
+  } else {
+    await waitFor(() => evaluate(`!document.querySelector('#scene-office').disabled`), 10000);
+  }
   return { cdp, evaluate };
 }
 
@@ -181,10 +211,14 @@ async function waitDebug(page, predicate, timeout = 2000, interval = 20) {
 }
 
 async function main() {
+  await assertPortFree(port);
   const server = await launchServer();
   const debugPort = 9300 + Math.floor(Math.random() * 500);
   const chrome = await launchChrome(debugPort);
-  const report = { url: appUrl, latencies: {}, farRejection: {}, refresh: {} };
+  const report = {
+    url: appUrl, latencies: {}, initiatorPulse: {}, farRejection: {}, refresh: {},
+    rateLimitGhost: {}, sceneSwitch: {},
+  };
   const pages = [];
   try {
     const a = await openVisitorPage(debugPort, '页面探针 A');
@@ -200,7 +234,16 @@ async function main() {
     const trigger = async (id, predicate) => {
       const started = performance.now();
       await a.evaluate(`window.__f11interact(${JSON.stringify(id)})`);
-      const debug = await waitDebug(b, predicate);
+      let debug;
+      try {
+        debug = await waitDebug(b, predicate);
+      } catch (error) {
+        console.error(`trigger ${id} failed; A:`, await debugOf(a),
+          'B:', await debugOf(b),
+          'A status:', await a.evaluate(`document.querySelector('#location').textContent`),
+          'A room:', await a.evaluate(`document.querySelector('#room-status').textContent`));
+        throw error;
+      }
       const ms = Math.round((performance.now() - started) * 10) / 10;
       if (ms > LATENCY_BUDGET) throw new Error(`${id} took ${ms}ms, over ${LATENCY_BUDGET}ms`);
       return { ms, debug };
@@ -209,6 +252,12 @@ async function main() {
     // 1. 咖啡机（一次性动画）。B 的 cycle.active 在收到事件时立即为真。
     await standAt(a, [3.9, 5.0]);
     report.latencies.coffee = await trigger('coffee', debug => debug.coffeeActive === true);
+    // 联机时发起者不乐观播放 pulse，而是从服务端广播播放：
+    // A 自己既要有动画，也要收到自己那条广播（remoteInteracts 只在网络回调里记录）。
+    const ownPulse = await waitDebug(a,
+      debug => debug.coffeeActive === true && debug.remoteInteracts.some(e => e.objectId === 'coffee' && e.event === 'start'),
+      2000);
+    report.initiatorPulse = { coffeeActive: ownPulse.coffeeActive, heardBroadcast: true };
 
     // 2. 投影幕（持久状态）。
     await standAt(a, [-2.53, -2.95]);
@@ -251,6 +300,69 @@ async function main() {
       interact: refreshed.interact,
     };
 
+    // 6. 限流拒绝不产生 ghost 动画：用 4 次灯开关耗尽本秒配额，第 5 次咖啡机
+    //    会被服务端拒绝；发起者本地不应播放那杯咖啡（pulse 只从广播播放）。
+    await sleep(1100);
+    await standAt(a, [4.2, 5.4]);
+    await sleep(120);
+    const beforeStart = { a: (await debugOf(a)).coffeeStarts, b: (await debugOf(b)).coffeeStarts };
+    await a.evaluate(`(() => {
+      for (let i = 0; i < 4; i++) window.__f11interact('lights');
+      window.__f11interact('coffee');
+      return true;
+    })()`);
+    await sleep(700);
+    const aGhost = await debugOf(a);
+    const bGhost = await debugOf(b);
+    report.rateLimitGhost = {
+      initiatorCoffeeStarts: aGhost.coffeeStarts - beforeStart.a,
+      otherCoffeeStarts: bGhost.coffeeStarts - beforeStart.b,
+      denial: aGhost.lastInteractResult?.reason ?? '',
+    };
+    if (aGhost.lastInteractResult?.reason !== 'rate-limit') {
+      console.error('rate-limit step did not get rate-limit denial; A:', aGhost, 'B:', bGhost);
+      throw new Error(`expected rate-limit denial, got ${aGhost.lastInteractResult?.reason ?? 'none'}`);
+    }
+    if (aGhost.coffeeStarts !== beforeStart.a) {
+      console.error('ghost coffee on A; events:', aGhost.remoteInteracts);
+      throw new Error('rate-limited coffee left a ghost animation on the initiator');
+    }
+    if (bGhost.coffeeStarts !== beforeStart.b) {
+      console.error('coffee leaked to B; A:', aGhost.remoteInteracts, 'B:', bGhost.remoteInteracts);
+      throw new Error('rate-limited coffee leaked to the other client');
+    }
+
+    // 7. 单机场景切换：办公室降下投影幕 / 关灯 → 天台 → 切回办公室。
+    //    视觉必须立刻恢复，且切回后的第一次点击就要改变视觉。
+    const solo = await openVisitorPage(debugPort, '单机探针', { online: false });
+    pages.push(solo);
+    await standAt(solo, [-2.53, -2.95]);
+    await solo.evaluate(`window.__f11interact('screen')`);
+    await waitDebug(solo, debug => debug.screenLowered === true && debug.interact.screenLowered === true);
+    await standAt(solo, [4.7, 5.4]);
+    await solo.evaluate(`window.__f11interact('lights')`);
+    await waitDebug(solo, debug => debug.lightsOn === false && debug.interact.lightsOn === false);
+
+    await solo.evaluate(`window.__f11switchScene('rooftop')`);
+    await solo.evaluate(`window.__f11switchScene('office')`);
+    const restored = await waitDebug(solo,
+      debug => debug.screenLowered === true && debug.lightsOn === false
+        && debug.interact.screenLowered === true && debug.interact.lightsOn === false, 2000);
+    report.sceneSwitch.restored = {
+      screenLowered: restored.screenLowered,
+      lightsOn: restored.lightsOn,
+      interact: restored.interact,
+    };
+
+    await standAt(solo, [-2.53, -2.95]);
+    await solo.evaluate(`window.__f11interact('screen')`);
+    const firstClick = await waitDebug(solo,
+      debug => debug.screenLowered === false && debug.interact.screenLowered === false, 2000);
+    report.sceneSwitch.firstClick = {
+      screenLowered: firstClick.screenLowered,
+      interact: firstClick.interact,
+    };
+
     if (screenshotPath) {
       await b.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
       const shot = await b.cdp.send('Page.captureScreenshot', { format: 'png' });
@@ -270,7 +382,7 @@ async function main() {
 
     console.log(JSON.stringify(report, null, 2));
     if (reportPath) await writeFile(reportPath, JSON.stringify(report, null, 2));
-    console.error('\nOK: 浏览器双客户端 500ms 内同步、距离拒绝回滚、刷新恢复全部通过');
+    console.error('\nOK: 浏览器双客户端同步、发起者广播播放、距离拒绝回滚、刷新恢复、限流无 ghost、单机场景切换恢复全部通过');
   } finally {
     for (const page of pages) page.cdp.close();
     chrome.child.kill('SIGKILL');

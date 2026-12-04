@@ -61,7 +61,9 @@ export class OfficeRoom extends Room {
     });
     this.onMessage('stand', client => this.releaseSeat(client.sessionId));
 
-    // 物件互动：服务端以自己已知的 pose 判定距离（不信任客户端坐标），
+    // 物件互动：服务端按自己保存的 pose 判定距离。pose 本身由客户端上报，
+// 这里只做数值与 canWalk 校验（没有速度 / 连续性校验），
+// 所以是「按服务端保存的 pose 校验」，不是完整的移动权威。
     // 灯 / 投影幕写入房间状态并广播，咖啡机 / 饮水机只广播一次动画事件。
     this.onMessage('interact', (client, message) => {
       const player = this.state.players.get(client.sessionId);

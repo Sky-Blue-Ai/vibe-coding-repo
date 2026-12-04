@@ -118,8 +118,8 @@ export function connectOffice(name, {
       joined.onMessage('seat-result', onSeatResult);
       joined.onMessage('interact', message => {
         if (!message || typeof message !== 'object') return;
-        // 自己的短时动画已经乐观播放过，忽略服务端回显；状态消息仍要应用以校正。
-        if (message.event && message.sessionId === joined.sessionId) return;
+        // 广播发给所有人（含发起者）：pulse 由发起者从服务端广播播放，
+        // 这样被拒绝时本地不会留下只有自己看得见的 ghost 动画。
         onInteract?.(message);
       });
       joined.onMessage('interact-result', message => onInteractResult?.(message));
@@ -147,6 +147,7 @@ export function connectOffice(name, {
   void connect();
   return {
     get online() { return online; },
+    get sessionId() { return room?.sessionId ?? ''; },
     pose(x, z, heading, force = false) {
       const now = performance.now();
       if (!online || (!force && now - lastSent < 65)) return;

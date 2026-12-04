@@ -6,9 +6,11 @@
 //   4. A 刷新（重新 join）后灯 / 投影幕状态与服务端一致。
 //
 // 用法：node scripts/check-interact-sync.mjs [--port 5204] [--report /tmp/b4.json]
-// 脚本会自己启动 server/index.js（仅 WS，不需要 dist），结束时关闭。
+// 脚本会自己启动 server/index.js（仅 WS，不需要 dist），结束时关闭；
+// 启动前先探测端口，被占用时直接报错，不会误连到别的 worktree 的服务。
 import { spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@colyseus/sdk';
@@ -34,6 +36,23 @@ async function waitFor(check, timeout = 20000, interval = 100) {
     if (value) return value;
     if (Date.now() - start > timeout) throw new Error('timed out waiting for condition');
     await sleep(interval);
+  }
+}
+
+// 端口必须是空闲的：若 5204 被别的 worktree 占用，直接报错退出，
+// 而不是连到别人的服务上产生「误连通过」。
+function portFree(value) {
+  return new Promise(resolve => {
+    const probe = net.createServer();
+    probe.once('error', () => resolve(false));
+    probe.once('listening', () => probe.close(() => resolve(true)));
+    probe.listen(value, '127.0.0.1');
+  });
+}
+
+async function assertPortFree(value) {
+  if (!(await portFree(value))) {
+    throw new Error(`端口 ${value} 已被占用（可能属于另一个 worktree）；请用 --port 指定一个空闲端口`);
   }
 }
 
@@ -103,6 +122,7 @@ async function join(client, name) {
 }
 
 async function main() {
+  await assertPortFree(port);
   const server = await startServer();
   let a, b, a2;
   const report = { url: serverUrl, latencies: {}, denials: {}, rateLimit: {}, refresh: {} };
