@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { bench, benchSeat, conference, deskSeats, desks, floor, meeting, meetingSeats, meetingWalls, planters, workArea } from './layout.js';
 import { makeFinishes } from './finishes.js';
+import { createCoffeeCycle, createProjectorToggle, createWaterCycle } from './props.js';
+import { mergeStaticMeshes } from './merge.js';
 
 const material = (color, options) => new THREE.MeshStandardMaterial({ color, roughness: .82, ...options });
 const surfaces = {
@@ -386,6 +388,7 @@ function coffeeMachine(parent) {
 
   const cup = solid(group, cupGeometry, surfaces.white, 0, .963, -.16);
   cup.scale.setScalar(.001);
+  cup.visible = false;
   const steam = [];
   for (let i = 0; i < 4; i++) {
     const puff = new THREE.Mesh(new THREE.SphereGeometry(.03, 7, 5), new THREE.MeshBasicMaterial({
@@ -397,29 +400,22 @@ function coffeeMachine(parent) {
     steam.push(puff);
   }
 
-  let active = false, phase = 0;
+  const cycle = createCoffeeCycle();
   function start() {
-    active = true;
-    phase = 0;
+    cycle.start();
     cup.visible = true;
-    cup.scale.setScalar(.05);
+    cup.scale.setScalar(cycle.cupScale);
   }
   function update(seconds) {
-    if (!active) return;
-    phase += seconds;
-    cup.scale.setScalar(Math.min(1, .05 + phase * 2.4));
+    const state = cycle.update(seconds);
+    cup.scale.setScalar(state.cupScale);
     steam.forEach((puff, index) => {
-      const rise = (phase * .75 + index * .26) % 1;
-      puff.visible = phase > .25 && phase < 2.2;
-      puff.position.set(Math.sin(phase * 3 + index) * .03, .99 + rise * .5, -.16 + Math.cos(phase * 2 + index) * .02);
+      const rise = (state.phase * .75 + index * .26) % 1;
+      puff.visible = state.steamVisible;
+      puff.position.set(Math.sin(state.phase * 3 + index) * .03, .99 + rise * .5, -.16 + Math.cos(state.phase * 2 + index) * .02);
       puff.scale.setScalar(.55 + rise * .9);
-      puff.material.opacity = Math.max(0, .32 * (1 - rise));
+      puff.material.opacity = state.steamVisible ? Math.max(0, .32 * (1 - rise)) : 0;
     });
-    if (phase > 2.3) {
-      active = false;
-      for (const puff of steam) puff.visible = false;
-      cup.scale.setScalar(1);
-    }
   }
   return { group, start, update };
 }
@@ -441,31 +437,25 @@ function waterDispenser(parent) {
   }), 0, 1.26, 0);
   const cup = solid(group, cupGeometry, surfaces.white, 0, .75, -.23);
   cup.scale.setScalar(.001);
+  cup.visible = false;
   const stream = solid(group, new THREE.CylinderGeometry(.009, .009, .17, 6), new THREE.MeshBasicMaterial({
     color: '#bce6f0', transparent: true, opacity: .6, depthWrite: false, toneMapped: false,
   }), 0, .86, -.23);
   stream.castShadow = false;
   stream.visible = false;
 
-  let active = false, phase = 0;
+  const cycle = createWaterCycle();
   function start() {
-    active = true;
-    phase = 0;
+    cycle.start();
     cup.visible = true;
-    cup.scale.setScalar(.05);
+    cup.scale.setScalar(cycle.cupScale);
     stream.visible = true;
   }
   function update(seconds) {
-    if (!active) return;
-    phase += seconds;
-    cup.scale.setScalar(Math.min(1, .05 + phase * 2));
-    stream.visible = phase < 1.15;
-    stream.scale.y = .6 + Math.sin(phase * 30) * .18;
-    if (phase > 1.35) {
-      active = false;
-      stream.visible = false;
-      cup.scale.setScalar(1);
-    }
+    const state = cycle.update(seconds);
+    cup.scale.setScalar(state.cupScale);
+    stream.visible = state.streamVisible;
+    if (state.streamVisible) stream.scale.y = state.streamScale;
   }
   return { group, start, update };
 }
@@ -496,20 +486,18 @@ function projectorScreen(parent) {
   const bar = box(group, surfaces.frame, 0, 2.52, .045, 1.86, .035, .05, true);
   bar.visible = false;
 
-  let target = 0, progress = 0;
+  const state = createProjectorToggle();
   function toggle() {
-    target = target ? 0 : 1;
-    return target;
+    return state.toggle();
   }
   function update(seconds) {
-    if (Math.abs(progress - target) < .001) return;
-    progress = THREE.MathUtils.damp(progress, target, 5, seconds);
-    screen.scale.y = Math.max(.015, progress);
-    screen.position.y = 2.52 - .55 * progress;
-    bar.position.y = 2.52 - 1.1 * progress;
-    bar.visible = progress > .02;
+    const current = state.update(seconds);
+    screen.scale.y = Math.max(.015, current.progress);
+    screen.position.y = 2.52 - .55 * current.progress;
+    bar.position.y = 2.52 - 1.1 * current.progress;
+    bar.visible = current.progress > .02;
   }
-  return { group, toggle, update, get lowered() { return target === 1; } };
+  return { group, toggle, update, get lowered() { return state.lowered; } };
 }
 
 function floorLabel(parent, title, x, z, width, color) {
@@ -585,6 +573,12 @@ function buildBuilding(scene) {
       box(building, ceilingLight, x, 3.13, z, 2.5, .025, .17);
     }
   }
+  // The reception and pantry pools had point lights but no visible fixture;
+  // give each lamp position its own recessed luminaire.
+  for (const [x, z] of [[1, 3.1], [8.5, 4.35]]) {
+    box(building, surfaces.frame, x, 3.17, z, 1.05, .06, .3);
+    box(building, ceilingLight, x, 3.13, z, .96, .025, .2);
+  }
 
   const city = buildCity(building);
 
@@ -596,6 +590,8 @@ function buildBuilding(scene) {
     on: new THREE.Color('#fff0d4'),
     off: new THREE.Color('#464b46'),
   };
+  // The shell is static: merge by material to cut draw calls (city is instanced).
+  mergeStaticMeshes(building);
   return building;
 }
 
@@ -712,26 +708,34 @@ export function buildOffice(scene) {
   surfaces.screenLight.setValues({ map: screen, emissiveMap: screen });
 
   const seating = [];
+  // All static decoration lives under one group so it can be merged by material
+  // at the end. Seats and interactables stay in their own groups for raycasts.
+  const decor = new THREE.Group();
+  decor.name = 'static-decor';
+  scene.add(decor);
   function seatTarget(seats, build) {
     const group = new THREE.Group();
     scene.add(group);
     build(group);
+    // Merge inside each seat group: the group stays an independent raycast
+    // target, but a workstation drops from ~30 draw calls to a handful.
+    mergeStaticMeshes(group);
     for (const mesh of group.children) mesh.userData.seats = seats;
     seating.push(group);
   }
-  slab(scene, floor, surfaces.base, -.56, .46);
-  slab(scene, floor, surfaces.floor, -.10, .10);
+  slab(decor, floor, surfaces.base, -.56, .46);
+  slab(decor, floor, surfaces.floor, -.10, .10);
   floor.forEach(([ax, az], index) => {
     const [bx, bz] = floor[(index + 1) % floor.length];
     const dx = bx - ax, dz = bz - az;
-    const edgeLight = box(scene, surfaces.led, (ax + bx) / 2, -.22, (az + bz) / 2, Math.hypot(dx, dz) + .025, .021, .029);
+    const edgeLight = box(decor, surfaces.led, (ax + bx) / 2, -.22, (az + bz) / 2, Math.hypot(dx, dz) + .025, .021, .029);
     edgeLight.rotation.y = -Math.atan2(dz, dx);
     edgeLight.castShadow = false;
   });
-  slab(scene, meeting, surfaces.meeting, .009);
-  slab(scene, workArea, surfaces.carpet, .008);
-  meetingWalls.forEach(wall => partition(scene, wall));
-  box(scene, surfaces.trim, -4.5, .022, 1.2, 1.74, .045, .33);
+  slab(decor, meeting, surfaces.meeting, .009);
+  slab(decor, workArea, surfaces.carpet, .008);
+  meetingWalls.forEach(wall => partition(decor, wall));
+  box(decor, surfaces.trim, -4.5, .022, 1.2, 1.74, .045, .33);
   seatTarget(meetingSeats, group => {
     box(group, surfaces.wood, conference.x, .85, conference.z, conference.width, .13, conference.depth, true);
     for (const offset of [-1.15, 1.15]) {
@@ -745,11 +749,11 @@ export function buildOffice(scene) {
     box(group, surfaces.trim, -5.6, .917, -2.95, .18, .007, .27, true);
   });
   meetingSeats.forEach(seat => seatTarget([seat], group => chair(group, seat.x, seat.z, seat.facing, true)));
-  meetingDetails(scene, rugMeeting);
+  meetingDetails(decor, rugMeeting);
   desks.forEach((desk, index) => seatTarget([deskSeats[index]], group => workstation(group, desk, deskSeats[index])));
-  planters.forEach(([x, z]) => plant(scene, x, z));
+  planters.forEach(([x, z]) => plant(decor, x, z));
   // A rug defines the lounge zone around the bench, on the stone corridor.
-  rug(scene, rugLounge, bench.x, bench.z, 3.5, 1.85);
+  rug(decor, rugLounge, bench.x, bench.z, 3.5, 1.85);
   seatTarget([benchSeat], group => {
     for (const offset of [-1.07, 1.07]) box(group, surfaces.frame, bench.x + offset, .195, bench.z, .09, .39, bench.depth - .1, true);
     box(group, surfaces.wood, bench.x, .385, bench.z, bench.width - .02, .084, bench.depth, true);
@@ -759,25 +763,25 @@ export function buildOffice(scene) {
     }
   });
   // Gallery wall, side table and floor lamp around the bench.
-  wallArt(scene, paintings[0], -6.55, 1.95, 5.79, .8, .6);
-  wallArt(scene, paintings[1], -5.35, 1.95, 5.79, .95, .7);
-  wallArt(scene, paintings[2], -4.15, 1.95, 5.79, .8, .6);
-  sideTable(scene, -6.95, 4.75);
-  floorLamp(scene, -3.85, 5.35);
-  tallPlant(scene, -9.55, 4.75, 1.05);
+  wallArt(decor, paintings[0], -6.55, 1.95, 5.79, .8, .6);
+  wallArt(decor, paintings[1], -5.35, 1.95, 5.79, .95, .7);
+  wallArt(decor, paintings[2], -4.15, 1.95, 5.79, .8, .6);
+  sideTable(decor, -6.95, 4.75);
+  floorLamp(decor, -3.85, 5.35);
+  tallPlant(decor, -9.55, 4.75, 1.05);
 
   // Entry wall: corkboard, clock, console and a second painting.
-  corkBoard(scene, cork, 2.3, 1.72, 5.79, 1.5, 1.0);
-  wallClock(scene, clock, .25, 2.28, 5.79);
-  wallArt(scene, paintings[3], 8.9, 1.95, 5.79, .78, .58);
-  consoleTable(scene, 8.9, 5.62);
-  tallPlant(scene, 9.72, 5.02, 1.1);
-  rug(scene, rugEntry, 7.9, 4.05, 2.5, 1.8);
+  corkBoard(decor, cork, 2.3, 1.72, 5.79, 1.5, 1.0);
+  wallClock(decor, clock, .25, 2.28, 5.79);
+  wallArt(decor, paintings[3], 8.9, 1.95, 5.79, .78, .58);
+  consoleTable(decor, 8.9, 5.62);
+  tallPlant(decor, 9.72, 5.02, 1.1);
+  rug(decor, rugEntry, 7.9, 4.05, 2.5, 1.8);
 
   // Shelving and a corner plant give the corridor a lived-in edge.
-  bookshelf(scene, -1.1, 5.62);
-  tallPlant(scene, 8.55, -5.4, 1.18);
-  tallPlant(scene, -7.8, -3.95, .92);
+  bookshelf(decor, -1.1, 5.62);
+  tallPlant(decor, 8.55, -5.4, 1.18);
+  tallPlant(decor, -7.8, -3.95, .92);
 
   // Local interactables: coffee machine, water cooler, light switch, projector screen.
   const interactables = [];
@@ -799,10 +803,11 @@ export function buildOffice(scene) {
       projector.update(seconds);
     },
   };
-  floorLabel(scene, '悉尼歌剧院会议室', -5.9, .43, 4.1, '#e7dfc8');
-  floorLabel(scene, '开放工位', 4, -.66, 3, '#efe2c9');
-  floorLabel(scene, '走廊入口', 8.28, 4.62, 2.4, '#f3e7d2');
-  return { seatingTargets: seating, building: buildBuilding(scene), interactables, features };
+  floorLabel(decor, '悉尼歌剧院会议室', -5.9, .43, 4.1, '#e7dfc8');
+  floorLabel(decor, '开放工位', 4, -.66, 3, '#efe2c9');
+  floorLabel(decor, '走廊入口', 8.28, 4.62, 2.4, '#f3e7d2');
+  mergeStaticMeshes(decor);
+  return { seatingTargets: seating, building: buildBuilding(scene), interactables, features, decor };
 }
 
 export function buildAvatar(scene, { color = '#138d77', label } = {}) {

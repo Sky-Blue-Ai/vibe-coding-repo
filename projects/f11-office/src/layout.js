@@ -44,13 +44,30 @@ export const meetingSeats = conferenceChairs.map((chair, index) => ({
 }));
 export const benchSeat = { id: 'bench', x: bench.x, z: bench.z, facing: -1, label: '走廊长椅', height: .53 };
 
-// 主办公区的碰撞体。顺序与改版前一致，保证 canWalk 逐点等价。
+// B2 程序化家具的碰撞体。尺寸取自 office.js 里对应几何的占地，
+// 四棵高绿植按 scale 缩放花盆直径（叶冠在头顶，不额外扩大）。
+const decorObstacles = [
+  { id: 'coffee', x: 3.9, z: 5.58, width: 1.06, depth: .44, color: '#8a6a4c' },
+  { id: 'water', x: -2.7, z: 5.6, width: .46, depth: .44, color: '#cfd6d1' },
+  { id: 'bookshelf', x: -1.1, z: 5.62, width: 1.5, depth: .34, color: '#9a8064' },
+  { id: 'entry-console', x: 8.9, z: 5.62, width: 1.0, depth: .32, color: '#9a8064' },
+  { id: 'side-table', x: -6.95, z: 4.75, width: .62, depth: .62, color: '#b08b63' },
+  { id: 'floor-lamp', x: -3.85, z: 5.35, width: .38, depth: .38, color: '#9eaaaa' },
+  { id: 'credenza', x: -8.62, z: -2.6, width: .38, depth: 1.5, color: '#9a8064' },
+  { id: 'tall-plant-lounge', x: -9.55, z: 4.75, width: .61, depth: .61, color: '#456f47' },
+  { id: 'tall-plant-entry', x: 9.72, z: 5.02, width: .64, depth: .64, color: '#456f47' },
+  { id: 'tall-plant-south', x: 8.55, z: -5.4, width: .68, depth: .68, color: '#456f47' },
+  { id: 'tall-plant-meeting', x: -7.8, z: -3.95, width: .53, depth: .53, color: '#456f47' },
+];
+
+// 主办公区碰撞体：保留改版前的顺序，再追加 B2 家具（顺序不影响判定）。
 const officeObstacles = [
   { x: bench.x, z: bench.z, width: bench.width, depth: bench.depth },
   { x: conference.x, z: conference.z, width: conference.width, depth: conference.depth },
   ...desks.map(({ x, z }) => ({ x, z, width: 1.72, depth: .76 })),
   ...[...meetingSeats, ...deskSeats].map(({ x, z }) => ({ x, z, width: .55, depth: .55 })),
   ...planters.map(([x, z]) => ({ x, z, width: .64, depth: .64 })),
+  ...decorObstacles,
 ];
 
 const officeSeats = [...deskSeats, ...meetingSeats, benchSeat];
@@ -157,7 +174,10 @@ export const zones = [
     obstacles: officeObstacles,
     seats: officeSeats,
     map: { fill: '#e5e6d8', stroke: '#9eb2a4' },
-    mapFurniture: desks.map(({ x, z }) => ({ x, z, width: 1.18, depth: .4, color: '#9c785c' })),
+    mapFurniture: [
+      ...desks.map(({ x, z }) => ({ x, z, width: 1.18, depth: .4, color: '#9c785c' })),
+      ...decorObstacles.map(({ x, z, width, depth, color }) => ({ x, z, width, depth, color })),
+    ],
   },
   receptionZone,
   pantryZone,

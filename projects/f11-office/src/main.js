@@ -6,6 +6,7 @@ import { buildAvatar, buildOffice, poseAvatar } from './office.js';
 import { buildZones } from './zones.js';
 import { connectOffice } from './multiplayer.js';
 import { cleanVisitorName, visitorNameLimit } from './visitor.js';
+import { periodName } from './props.js';
 import { addEveningLight } from './finishes.js';
 import './style.css';
 
@@ -126,11 +127,43 @@ function start(renderer, name) {
 
   const lighting = addEveningLight(scene, { mobile });
 
-const { seatingTargets, building, interactables, features } = buildOffice(scene);
+  const { seatingTargets, building, interactables, features, decor } = buildOffice(scene);
   const zoneLayer = buildZones(scene);
   seatingTargets.push(...zoneLayer.seatingTargets);
   // 新增区域的隔断随主建筑一起在远景模式隐藏，家具和地签保留。
   building.add(zoneLayer.building);
+  // 建筑与静态家具参与射线遮挡，避免隔着隔断点到另一侧的可互动物件。
+  const occluders = [building, decor];
+  const allWalls = zones.flatMap(zone => zone.walls ?? []);
+  const interactableSet = new Set(interactables);
+  const maxInteractDistance = 2.0;
+  const interactionCenters = new WeakMap();
+
+  function interactRoot(object) {
+    let root = object;
+    while (root.parent && interactableSet.has(root.parent)) root = root.parent;
+    return interactableSet.has(root) ? root : object;
+  }
+
+  function centerOf(object) {
+    let center = interactionCenters.get(object);
+    if (!center) {
+      center = new THREE.Box3().setFromObject(object).getCenter(new THREE.Vector3());
+      interactionCenters.set(object, center);
+    }
+    return center;
+  }
+
+  // 2D wall crossing: the projector screen sits above the partition, so a
+  // camera ray can clear the wall while the player is still on the wrong side.
+  function crossesWall([ax, az], [bx, bz]) {
+    const cross = (ox, oz, px, pz, qx, qz) => (px - ox) * (qz - oz) - (pz - oz) * (qx - ox);
+    return allWalls.some(([[cx, cz], [dx, dz]]) => {
+      const d1 = cross(cx, cz, dx, dz, ax, az), d2 = cross(cx, cz, dx, dz, bx, bz);
+      const d3 = cross(ax, az, bx, bz, cx, cz), d4 = cross(ax, az, bx, bz, dx, dz);
+      return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+    });
+  }
   lighting.registerInteriorGlow(building.userData.interiorGlow);
   lighting.setCity(building.userData.city);
   features.setSwitchOn(true);
@@ -140,55 +173,70 @@ const { seatingTargets, building, interactables, features } = buildOffice(scene)
   document.querySelector('.scene-status').append(interactionHint);
 
   // Time-of-day panel: slider, quick presets and a slow auto cycle.
-  const periodName = hour => (hour < 5 || hour >= 20) ? '夜晚'
-    : hour < 9 ? '早晨' : hour < 15 ? '正午' : hour < 20 ? '傍晚' : '夜晚';
-  const compact = window.innerWidth < 720;
   const timePanel = document.createElement('div');
+  timePanel.className = 'time-panel';
   timePanel.setAttribute('aria-label', '时间控制');
-  timePanel.style.cssText = `position:absolute;left:${compact ? 10 : 20}px;bottom:${compact ? 10 : 20}px;display:grid;gap:6px;padding:9px 11px;border:1px solid #cbd9cc;border-radius:10px;background:#fafbf3f2;box-shadow:0 5px 18px #243c2310;color:#33423b;font-size:11px;backdrop-filter:blur(6px)`;
   const timeHead = document.createElement('div');
-  timeHead.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px';
+  timeHead.className = 'time-head';
   const timeLabel = document.createElement('span');
-  timeLabel.style.cssText = 'font-weight:600';
+  timeLabel.className = 'time-label';
   const autoButton = document.createElement('button');
   autoButton.type = 'button';
   autoButton.textContent = '自动';
-  autoButton.style.cssText = 'padding:2px 8px;border:1px solid #cbd9cc;border-radius:5px;background:#fff;font-size:10px';
+  autoButton.className = 'time-auto';
+  autoButton.setAttribute('aria-pressed', 'false');
   timeHead.append(timeLabel, autoButton);
   const timeSlider = document.createElement('input');
   timeSlider.type = 'range';
   timeSlider.min = '0';
   timeSlider.max = '24';
   timeSlider.step = '.25';
-  timeSlider.style.cssText = `width:${compact ? 176 : 208}px;margin:0;accent-color:#168673`;
+  timeSlider.className = 'time-slider';
   timeSlider.setAttribute('aria-label', '一天中的时间');
   const presets = document.createElement('div');
-  presets.style.cssText = 'display:flex;gap:4px';
+  presets.className = 'time-presets';
   let autoTime = false;
+  let shownMinutes = -1, shownStep = -1;
 
+  // Manual input always wins over the auto cycle: stop it and sync the button.
+  function setAuto(on) {
+    autoTime = on;
+    autoButton.setAttribute('aria-pressed', String(on));
+    autoButton.classList.toggle('is-on', on);
+  }
+
+  // Only touch the DOM when the visible minute or slider step actually changes.
   function setTime(hour) {
     const value = ((hour % 24) + 24) % 24;
-    const minutes = Math.round(value * 60);
-    const hh = String(Math.floor(minutes / 60) % 24).padStart(2, '0');
+    const minutes = Math.round(value * 60) % 1440;
+    const hh = String(Math.floor(minutes / 60)).padStart(2, '0');
     const mm = String(minutes % 60).padStart(2, '0');
-    timeSlider.value = value;
-    timeLabel.textContent = `${hh}:${mm} · ${periodName(value)}`;
+    const step = Math.round(value * 4) / 4;
+    if (step !== shownStep) {
+      timeSlider.value = String(step);
+      shownStep = step;
+    }
+    if (minutes !== shownMinutes) {
+      shownMinutes = minutes;
+      timeLabel.textContent = `${hh}:${mm} · ${periodName(value)}`;
+    }
     lighting.applyTime(value);
   }
   for (const [label, hour] of [['早晨', 7], ['正午', 12], ['傍晚', 18], ['夜晚', 22]]) {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = label;
-    button.style.cssText = 'flex:1;padding:3px 0;border:1px solid #d3ddcf;border-radius:5px;background:#fff;font-size:10px';
-    button.addEventListener('click', () => setTime(hour));
+    button.addEventListener('click', () => {
+      setAuto(false);
+      setTime(hour);
+    });
     presets.append(button);
   }
-  autoButton.addEventListener('click', () => {
-    autoTime = !autoTime;
-    autoButton.style.background = autoTime ? '#168673' : '#fff';
-    autoButton.style.color = autoTime ? '#fff' : 'inherit';
+  autoButton.addEventListener('click', () => setAuto(!autoTime));
+  timeSlider.addEventListener('input', () => {
+    setAuto(false);
+    setTime(Number(timeSlider.value));
   });
-  timeSlider.addEventListener('input', () => setTime(Number(timeSlider.value)));
   timePanel.append(timeHead, timeSlider, presets);
   viewport.append(timePanel);
   setTime(18);
@@ -248,6 +296,12 @@ const { seatingTargets, building, interactables, features } = buildOffice(scene)
   const pointer = new THREE.Vector2();
   const worldPoint = new THREE.Vector3();
   const ray = new THREE.Raycaster();
+  // Line-of-sight ray starts at the avatar's eye, not the camera: the follow
+  // camera can sit on the far side of a partition and would otherwise block
+  // every legit interaction through the wall behind the player.
+  const sightRay = new THREE.Raycaster();
+  const eyePoint = new THREE.Vector3();
+  const sightDirection = new THREE.Vector3();
   const peers = new Map();
 
   const network = connectOffice(name, {
@@ -374,11 +428,30 @@ const { seatingTargets, building, interactables, features } = buildOffice(scene)
     const rect = canvas.getBoundingClientRect();
     pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, 1 - (event.clientY - rect.top) / rect.height * 2);
     ray.setFromCamera(pointer, following ? followCamera : camera);
-    // Interactive props win over seats and ground so a click never both interacts and walks.
+    // Object interactions need proximity and a clear line of sight; seats stay
+    // clickable from afar because clicking one walks the avatar over to it.
     const interaction = ray.intersectObjects(interactables, true)[0];
-    if (interaction) return { ...interaction, kind: 'interact', action: interaction.object.userData.interact };
+    let interactionHit = null;
+    if (interaction) {
+      const root = interactRoot(interaction.object);
+      const center = centerOf(root);
+      const near = Math.hypot(position.x - center.x, position.z - center.z) <= maxInteractDistance;
+      eyePoint.set(position.x, 1.45, position.z);
+      sightDirection.set(center.x - eyePoint.x, Math.max(.5, center.y - eyePoint.y), center.z - eyePoint.z);
+      const sightDistance = sightDirection.length();
+      sightRay.set(eyePoint, sightDirection.normalize());
+      sightRay.far = Math.max(0, sightDistance - .08);
+      const blocked = crossesWall([position.x, position.z], [center.x, center.z])
+        || Boolean(sightRay.intersectObjects(occluders, true)[0]);
+      if (near && !blocked) {
+        interactionHit = { ...interaction, kind: 'interact', action: interaction.object.userData.interact };
+      }
+    }
     const seat = ray.intersectObjects(seatingTargets, true)[0];
-    return seat ? { ...seat, kind: 'seat' } : null;
+    const seatHit = seat ? { ...seat, kind: 'seat' } : null;
+    // Whichever is closer wins: a chair in front of a prop should seat, not interact.
+    if (interactionHit && seatHit) return interactionHit.distance <= seatHit.distance ? interactionHit : seatHit;
+    return interactionHit ?? seatHit;
   }
 
   canvas.addEventListener('pointerdown', event => {
@@ -503,6 +576,7 @@ const { seatingTargets, building, interactables, features } = buildOffice(scene)
   }
 
   let last = 0;
+  let autoAccum = 0;
   const debug = import.meta.env.DEV;
   let debugFrames = 0, debugSince = 0;
   if (debug) {
@@ -517,6 +591,17 @@ const { seatingTargets, building, interactables, features } = buildOffice(scene)
       screenLowered: features.projector.lowered,
     });
     window.__f11setTime = setTime;
+    // DEV-only teleport for interaction/occlusion checks (no gameplay use).
+    window.__f11teleport = (x, z) => {
+      stand();
+      route = [];
+      pendingSeat = null;
+      marker.visible = false;
+      position.set(x, 0, z);
+      if (following) updateFollowCamera();
+      updateRoute();
+      return [position.x, position.z];
+    };
     window.__f11scene = scene;
     window.__f11sky = lighting.sky;
     window.__f11features = features;
@@ -551,7 +636,15 @@ const { seatingTargets, building, interactables, features } = buildOffice(scene)
         debugSince = time;
       }
     }
-    if (autoTime) setTime(lighting.hour + seconds * .5);
+    // Auto time updates at ~6.7 Hz instead of every frame; the DOM label only
+    // moves once per simulated minute.
+    if (autoTime) {
+      autoAccum += seconds;
+      if (autoAccum >= .15) {
+        setTime(lighting.hour + autoAccum * .5);
+        autoAccum = 0;
+      }
+    } else autoAccum = 0;
     lighting.update(seconds);
     features.update(seconds);
     const x = position.x, z = position.z;
@@ -581,7 +674,7 @@ const { seatingTargets, building, interactables, features } = buildOffice(scene)
       marker.visible = performance.now() < markerUntil;
       destinationRing.scale.setScalar(1 + Math.sin(time / 140) * .12);
     }
-const here = zoneLabelAt(position.x, position.z);
+    const here = zoneLabelAt(position.x, position.z);
     const now = performance.now();
     const message = now < noticeUntil ? '座位暂时不可用'
       : now < interactionNotice.until ? interactionNotice.text

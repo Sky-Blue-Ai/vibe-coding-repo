@@ -100,6 +100,28 @@ test('server spawns fit 24 players without overlap', () => {
   }
 });
 
+test('B2 furniture blocks its own footprint', () => {
+  const pieces = {
+    coffee: [3.9, 5.58],
+    water: [-2.7, 5.6],
+    bookshelf: [-1.1, 5.62],
+    'entry-console': [8.9, 5.62],
+    'side-table': [-6.95, 4.75],
+    'floor-lamp': [-3.85, 5.35],
+    credenza: [-8.62, -2.6],
+    'tall-plant-lounge': [-9.55, 4.75],
+    'tall-plant-entry': [9.72, 5.02],
+    'tall-plant-south': [8.55, -5.4],
+    'tall-plant-meeting': [-7.8, -3.95],
+  };
+  for (const [name, point] of Object.entries(pieces)) {
+    assert.equal(canWalk(...point), false, `${name} should block walking through its center`);
+  }
+  // 咖啡机正前方仍要留出站立空间；饮水机在吧台北侧，从吧台南侧伸手可达。
+  assert.equal(canWalk(3.9, 5.0), true);
+  assert.equal(canWalk(-2.7, 3.9), true);
+});
+
 test('status labels follow the zone data', () => {
   assert.equal(zoneLabelAt(...destinations.entry.point), destinations.entry.label);
   assert.equal(zoneLabelAt(-5.6, -.3), destinations.meeting.label);

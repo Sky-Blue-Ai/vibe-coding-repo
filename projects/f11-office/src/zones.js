@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { zones } from './layout.js';
+import { mergeStaticMeshes } from './merge.js';
 
 // 新增区域的程序化几何体。数据全部来自 layout.js 的 zones，
 // 这里只负责“长什么样”，不重复维护碰撞或座位清单。
@@ -140,6 +141,7 @@ function buildSeat(scene, seat) {
   if (seat.style === 'armchair') armchair(group);
   else if (seat.style === 'stool') stool(group);
   else deskChair(group);
+  mergeStaticMeshes(group);
   group.traverse(object => {
     if (object.isMesh) object.userData.seats = [seat];
   });
@@ -150,6 +152,11 @@ export function buildZones(scene) {
   const building = new THREE.Group();
   building.name = 'zone-partitions';
   scene.add(building);
+  // Furniture is decorative but stays visible in the overview, unlike the
+  // partitions; merging it by material keeps its draw calls low.
+  const furniture = new THREE.Group();
+  furniture.name = 'zone-furniture';
+  scene.add(furniture);
   const seatingTargets = [];
 
   for (const zone of zones) {
@@ -160,12 +167,14 @@ export function buildZones(scene) {
     }
     for (const wall of zone.walls ?? []) partition(building, wall);
     for (const item of zone.furniture ?? []) {
-      if (item.kind === 'counter') counter(scene, item);
-      else if (item.kind === 'fridge') fridge(scene, item);
+      if (item.kind === 'counter') counter(furniture, item);
+      else if (item.kind === 'fridge') fridge(furniture, item);
     }
     for (const seat of zone.seats ?? []) seatingTargets.push(buildSeat(scene, seat));
     for (const label of zone.labels ?? []) floorLabel(scene, label);
   }
 
-  return { seatingTargets, building };
+  mergeStaticMeshes(building);
+  mergeStaticMeshes(furniture);
+  return { seatingTargets, building, furniture };
 }

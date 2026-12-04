@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sampleTone } from './timeOfDay.js';
 
 function seeded(seed = 83731) {
   return () => ((seed = (1664525 * seed + 1013904223) >>> 0) / 4294967296);
@@ -442,6 +443,8 @@ export function addEveningLight(scene, { mobile = false } = {}) {
     for (const x of [-6, -1.8, 2.4, 6.6]) addGlow(x, 3.055, z, 2.6, .44, .27);
   }
   for (const [x, z] of [[1.61, -4.13], [7.61, -4.13], [1.61, -1.88], [7.61, -1.88]]) addGlow(x, 1.2, z, .2, .16, .18);
+  // Independent fixtures for the reception / pantry pools at (1, 3.1) and (8.5, 4.35).
+  for (const [x, z] of [[1, 3.1], [8.5, 4.35]]) addGlow(x, 3.055, z, 1.9, .4, .22);
 
   const interior = [
     ...lamps.map(lamp => ({ object: lamp, base: lamp.userData.base })),
@@ -450,68 +453,16 @@ export function addEveningLight(scene, { mobile = false } = {}) {
   const registered = [];
   let interiorTarget = 1, interiorLevel = 1;
 
-  const tone = (hour, values) => ({
-    ...values,
-    hour,
-    key: new THREE.Color(values.key), position: new THREE.Vector3(...values.position),
-    hemiSky: new THREE.Color(values.hemiSky), hemiGround: new THREE.Color(values.hemiGround),
-    fog: new THREE.Color(values.fog), skyTint: new THREE.Color(values.skyTint), dayTint: new THREE.Color(values.dayTint),
-  });
-  const stops = [
-    tone(0, {
-      key: '#7fa8e0', keyIntensity: .82, position: [-6, 16, -4], hemiSky: '#54749d', hemiGround: '#382b23', hemiIntensity: .4,
-      fog: '#08111d', skyTint: '#6b88ad', daySky: 0, dayTint: '#8aa0ba', stars: .85, environment: .18, city: 1.18, interior: .95,
-    }),
-    tone(7, {
-      key: '#ffd2a6', keyIntensity: 1.75, position: [13, 10, -13], hemiSky: '#ffd9be', hemiGround: '#715743', hemiIntensity: .95,
-      fog: '#6b5e63', skyTint: '#ffd3b9', daySky: .55, dayTint: '#ffd9bb', stars: 0, environment: .48, city: .55, interior: .8,
-    }),
-    tone(12, {
-      key: '#fff6e6', keyIntensity: 2.15, position: [2, 21, -6], hemiSky: '#dcecff', hemiGround: '#8a7358', hemiIntensity: 1.15,
-      fog: '#9dabb8', skyTint: '#f2f8ff', daySky: 1, dayTint: '#ffffff', stars: 0, environment: .72, city: .3, interior: .55,
-    }),
-    tone(18, {
-      key: '#c2d9f5', keyIntensity: 1.42, position: [-8, 15, -9], hemiSky: '#a8c8e6', hemiGround: '#7a5638', hemiIntensity: 1,
-      fog: '#1e2c3a', skyTint: '#dfe9ff', daySky: 0, dayTint: '#ffffff', stars: 0, environment: .42, city: 1, interior: 1,
-    }),
-    tone(22, {
-      key: '#8fb4e8', keyIntensity: .88, position: [-4, 17, -2], hemiSky: '#4f7098', hemiGround: '#352821', hemiIntensity: .38,
-      fog: '#0a1420', skyTint: '#5f7ea4', daySky: 0, dayTint: '#ffffff', stars: .9, environment: .2, city: 1.18, interior: 1,
-    }),
-    tone(24, {
-      key: '#7fa8e0', keyIntensity: .82, position: [-6, 16, -4], hemiSky: '#54749d', hemiGround: '#382b23', hemiIntensity: .4,
-      fog: '#08111d', skyTint: '#6b88ad', daySky: 0, dayTint: '#8aa0ba', stars: .85, environment: .18, city: 1.18, interior: .95,
-    }),
-  ];
-
-  function sample(hour) {
-    let a = stops[0], b = stops[stops.length - 1];
-    for (let i = 0; i < stops.length - 1; i++) {
-      if (hour >= stops[i].hour && hour <= stops[i + 1].hour) { a = stops[i]; b = stops[i + 1]; break; }
-    }
-    const t = b.hour === a.hour ? 0 : (hour - a.hour) / (b.hour - a.hour);
-    const lerp = (x, y) => x + (y - x) * t;
-    return {
-      key: a.key.clone().lerp(b.key, t),
-      position: a.position.clone().lerp(b.position, t),
-      hemiSky: a.hemiSky.clone().lerp(b.hemiSky, t),
-      hemiGround: a.hemiGround.clone().lerp(b.hemiGround, t),
-      fog: a.fog.clone().lerp(b.fog, t),
-      skyTint: a.skyTint.clone().lerp(b.skyTint, t),
-      dayTint: a.dayTint.clone().lerp(b.dayTint, t),
-      keyIntensity: lerp(a.keyIntensity, b.keyIntensity),
-      hemiIntensity: lerp(a.hemiIntensity, b.hemiIntensity),
-      daySky: lerp(a.daySky, b.daySky),
-      stars: lerp(a.stars, b.stars),
-      environment: lerp(a.environment, b.environment),
-      city: lerp(a.city, b.city),
-      interior: lerp(a.interior, b.interior),
-    };
-  }
+  // Scratch objects: auto time calls applyTime several times per second.
+  const tone = {
+    key: new THREE.Color(), position: new THREE.Vector3(),
+    hemiSky: new THREE.Color(), hemiGround: new THREE.Color(), fog: new THREE.Color(),
+    skyTint: new THREE.Color(), dayTint: new THREE.Color(),
+  };
 
   function applyTime(hour) {
     currentHour = ((hour % 24) + 24) % 24;
-    const value = sample(currentHour);
+    const value = sampleTone(currentHour, tone);
     key.color.copy(value.key);
     key.intensity = value.keyIntensity;
     key.position.copy(value.position);
