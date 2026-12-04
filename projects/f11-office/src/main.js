@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { destinations, floor, seatApproaches, seatsById, zoneLabelAt, zones } from './layout.js';
 import { canWalk, findPath } from './navigation.js';
 import { buildAvatar, buildOffice, poseAvatar } from './office.js';
+import { buildZones } from './zones.js';
 import { connectOffice } from './multiplayer.js';
 import { cleanVisitorName, visitorNameLimit } from './visitor.js';
 import { addEveningLight } from './finishes.js';
@@ -115,6 +116,10 @@ function start(renderer, name) {
   addEveningLight(scene);
 
   const { seatingTargets, building } = buildOffice(scene);
+  const zoneLayer = buildZones(scene);
+  seatingTargets.push(...zoneLayer.seatingTargets);
+  // 新增区域的隔断随主建筑一起在远景模式隐藏，家具和地签保留。
+  building.add(zoneLayer.building);
   const colors = ['#138d77', '#bc6a43', '#545ea7', '#97618e', '#376c98', '#a1702d'];
   const visitorColor = number => colors[(number - 1) % colors.length];
   let ownColor = colors[0];

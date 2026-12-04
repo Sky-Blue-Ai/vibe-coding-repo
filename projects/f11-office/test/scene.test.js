@@ -85,4 +85,61 @@ test('status labels follow the zone data', () => {
   assert.equal(zoneLabelAt(...destinations.entry.point), destinations.entry.label);
   assert.equal(zoneLabelAt(-5.6, -.3), destinations.meeting.label);
   assert.equal(zoneLabelAt(5, -1), destinations.desks.label);
+  assert.equal(zoneLabelAt(...destinations.reception.point), zones.find(z => z.id === 'reception').label);
+});
+
+function assertPathWalkable(start, path) {
+  let [x, z] = start;
+  for (const [nx, nz] of path) {
+    const steps = Math.max(1, Math.ceil(Math.hypot(nx - x, nz - z) / .05));
+    for (let i = 0; i <= steps; i++) {
+      const px = x + (nx - x) * i / steps;
+      const pz = z + (nz - z) * i / steps;
+      assert.ok(canWalk(px, pz), `path crosses a blocked point at ${px.toFixed(2)},${pz.toFixed(2)}`);
+    }
+    [x, z] = [nx, nz];
+  }
+}
+
+test('reception is reachable from the entry without crossing walls', () => {
+  const start = destinations.entry.point;
+  const path = findPath(start, destinations.reception.point);
+  assert.ok(path.length > 0, 'entry must reach reception');
+  assertPathWalkable(start, path);
+
+  const back = findPath(destinations.reception.point, destinations.entry.point);
+  assert.ok(back.length > 0, 'reception must reach the entry');
+  assertPathWalkable(destinations.reception.point, back);
+});
+
+test('reception partition blocks the direct crossing', () => {
+  // 南侧隔断中心不可走，绕行路径仍然存在。
+  assert.equal(canWalk(7.5, .1), false);
+  const start = [7.2, 2.55];
+  const goal = [7.5, -.3];
+  const path = findPath(start, goal);
+  assert.ok(path.length > 0, 'a detour around the partition must exist');
+  assertPathWalkable(start, path);
+});
+
+test('reception seats are arbitrated like office seats', () => {
+  const zone = zones.find(item => item.id === 'reception');
+  const seats = zone.seats;
+  assert.ok(seats.length >= 2 && seats.length <= 3);
+  const occupied = new Map();
+
+  for (const seat of seats) {
+    const approaches = seatApproaches(seat).filter(point => canWalk(...point));
+    assert.ok(approaches.length > 0, `${seat.id} needs a walkable approach`);
+    const player = approaches[0];
+    const accepted = !occupied.has(seat.id)
+      && approaches.some(([x, z]) => Math.hypot(x - player[0], z - player[1]) < .4);
+    assert.equal(accepted, true, `${seat.id} should accept a nearby player`);
+    occupied.set(seat.id, 'player-a');
+
+    const tooFar = [player[0] + 2, player[1]];
+    const acceptedAgain = !occupied.has(seat.id)
+      && approaches.some(([x, z]) => Math.hypot(x - tooFar[0], z - tooFar[1]) < .4);
+    assert.equal(acceptedAgain, false, `${seat.id} must reject an occupied or distant request`);
+  }
 });

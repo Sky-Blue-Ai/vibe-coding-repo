@@ -21,6 +21,7 @@ export const destinations = {
   meeting: { point: [-4.5, -.3], label: '悉尼歌剧院会议室' },
   desks: { point: [5.4, -.65], label: '开放工位' },
   entry: { point: [7.9, 3.4], label: '走廊入口' },
+  reception: { point: [7.2, 2.55], label: '接待区' },
 };
 
 export const desks = [1, 3, 5, 7].flatMap(x => [
@@ -53,6 +54,43 @@ const officeObstacles = [
 
 const officeSeats = [...deskSeats, ...meetingSeats, benchSeat];
 
+// ── 接待 / 休闲等候区（入口南侧） ─────────────────────────────
+const receptionCounter = { x: 6.9, z: 1.55, width: 2.2, depth: .55 };
+const receptionSeats = [
+  { id: 'reception-desk', x: 6.9, z: 1.2, facing: 1, label: '接待台座椅', height: .55, style: 'deskChair' },
+  { id: 'reception-lounge-0', x: 8.4, z: 2.7, facing: 1, label: '休闲沙发椅', height: .55, style: 'armchair' },
+  { id: 'reception-lounge-1', x: 9.8, z: 2.7, facing: 1, label: '休闲沙发椅', height: .55, style: 'armchair' },
+];
+
+const receptionZone = {
+  id: 'reception',
+  label: '接待 / 休闲等候区',
+  build: 'zones',
+  floor: [[5.7, .1], [10.15, .1], [10.15, 2.95], [9.55, 3.1], [5.7, 3.1]],
+  boundary: 'interior',
+  // 低隔断；北侧整面留空，作为从入口进入的门洞。
+  walls: [
+    [[5.95, .1], [9.4, .1]],
+    [[5.7, .55], [5.7, 2.6]],
+  ],
+  areas: [
+    { id: 'reception-rug', polygon: [[8.05, 2.1], [10.1, 2.1], [10.1, 3.02], [8.05, 3.02]], fill: '#d9c5a6' },
+  ],
+  obstacles: [
+    { ...receptionCounter },
+    ...receptionSeats.map(({ x, z }) => ({ x, z, width: .55, depth: .55 })),
+  ],
+  seats: receptionSeats,
+  furniture: [{ kind: 'counter', ...receptionCounter, height: 1.0 }],
+  labels: [{ text: '接待 / 休闲等候区', x: 6.9, z: 2.55, width: 2.4, color: '#f3e7d2' }],
+  destination: destinations.reception,
+  map: { fill: '#efe3cf', stroke: '#c9b28d' },
+  mapFurniture: [
+    { ...receptionCounter, color: '#a87f5f' },
+    ...receptionSeats.map(({ x, z }) => ({ x, z, width: .55, depth: .55, color: '#8d6a4f' })),
+  ],
+};
+
 export const zones = [
   {
     id: 'office',
@@ -72,6 +110,7 @@ export const zones = [
     map: { fill: '#e5e6d8', stroke: '#9eb2a4' },
     mapFurniture: desks.map(({ x, z }) => ({ x, z, width: 1.18, depth: .4, color: '#9c785c' })),
   },
+  receptionZone,
 ];
 
 // 兼容旧接口：office.js 依赖这些具名导出。
