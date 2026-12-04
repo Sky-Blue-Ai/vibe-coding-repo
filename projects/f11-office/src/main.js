@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { destinations, floor, inside, meeting, meetingWalls, workArea, desks, seatApproaches, seatsById } from './layout.js';
+import { destinations, floor, seatApproaches, seatsById, zoneLabelAt, zones } from './layout.js';
 import { canWalk, findPath } from './navigation.js';
 import { buildAvatar, buildOffice, poseAvatar } from './office.js';
 import { connectOffice } from './multiplayer.js';
@@ -422,9 +422,7 @@ function start(renderer, name) {
       marker.visible = performance.now() < markerUntil;
       destinationRing.scale.setScalar(1 + Math.sin(time / 140) * .12);
     }
-    const here = inside([position.x, position.z], meeting) ? destinations.meeting.label
-      : inside([position.x, position.z], workArea) ? destinations.desks.label
-      : position.x > 6 && position.z > 1 ? destinations.entry.label : '走廊';
+    const here = zoneLabelAt(position.x, position.z);
     const message = performance.now() < noticeUntil ? '座位暂时不可用'
       : seated ? '已坐下 · ' + seated.seat.label
       : awaitingSeat ? '正在确认座位'
@@ -443,8 +441,26 @@ function createMap() {
   backdrop.width = canvas.width;
   backdrop.height = canvas.height;
   const ink = backdrop.getContext('2d');
-  const mx = x => 13 + (x + 10) * 15.3;
-  const mz = z => 12 + (z + 6) * 15.3;
+
+  // 按所有区域 floor 的包围盒等比缩放，新增区域无需再改投影。
+  const bounds = zones.reduce((box, zone) => {
+    for (const [x, z] of zone.floor) {
+      box.minX = Math.min(box.minX, x);
+      box.maxX = Math.max(box.maxX, x);
+      box.minZ = Math.min(box.minZ, z);
+      box.maxZ = Math.max(box.maxZ, z);
+    }
+    return box;
+  }, { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity });
+  const padding = 10;
+  const scale = Math.min(
+    (canvas.width - padding * 2) / (bounds.maxX - bounds.minX),
+    (canvas.height - padding * 2) / (bounds.maxZ - bounds.minZ),
+  );
+  const offsetX = (canvas.width - (bounds.maxX - bounds.minX) * scale) / 2;
+  const offsetZ = (canvas.height - (bounds.maxZ - bounds.minZ) * scale) / 2;
+  const mx = x => offsetX + (x - bounds.minX) * scale;
+  const mz = z => offsetZ + (z - bounds.minZ) * scale;
 
   function polygon(points, fill, stroke) {
     ink.beginPath();
@@ -458,19 +474,30 @@ function createMap() {
       ink.stroke();
     }
   }
-  polygon(floor, '#e5e6d8', '#9eb2a4');
-  polygon(workArea, '#e0cfad');
-  polygon(meeting, '#a8ccbb');
+
+  for (const zone of zones) polygon(zone.floor, zone.map.fill, zone.map.stroke);
+  for (const zone of zones) {
+    for (const area of zone.areas ?? []) {
+      if (area.fill) polygon(area.polygon, area.fill);
+    }
+  }
   ink.strokeStyle = '#648b7d';
   ink.lineWidth = 2;
-  for (const [[ax, az], [bx, bz]] of meetingWalls) {
-    ink.beginPath();
-    ink.moveTo(mx(ax), mz(az));
-    ink.lineTo(mx(bx), mz(bz));
-    ink.stroke();
+  for (const zone of zones) {
+    for (const [[ax, az], [bx, bz]] of zone.walls ?? []) {
+      ink.beginPath();
+      ink.moveTo(mx(ax), mz(az));
+      ink.lineTo(mx(bx), mz(bz));
+      ink.stroke();
+    }
   }
-  ink.fillStyle = '#9c785c';
-  for (const { x, z } of desks) ink.fillRect(mx(x) - 9, mz(z) - 3, 18, 6);
+  for (const zone of zones) {
+    for (const item of zone.mapFurniture ?? []) {
+      ink.fillStyle = item.color ?? '#9c785c';
+      ink.fillRect(mx(item.x) - item.width * scale / 2, mz(item.z) - item.depth * scale / 2,
+        item.width * scale, item.depth * scale);
+    }
+  }
 
   return (x, z, ownColor, route, peers) => {
     context.clearRect(0, 0, canvas.width, canvas.height);

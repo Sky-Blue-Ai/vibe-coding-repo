@@ -6,7 +6,8 @@
     "build": "vite build",
     "build:site": "vite build --base /vibe-coding-repo/projects/f11-office/ --outDir ../../public/projects/f11-office --emptyOutDir",
     "preview": "node server/index.js",
-    "start": "node server/index.js"
+    "start": "node server/index.js",
+    "test": "node --test test"
   },
   "private": true,
   "type": "module",

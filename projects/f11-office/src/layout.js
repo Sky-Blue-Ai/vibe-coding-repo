@@ -1,17 +1,28 @@
-export const floor = [[-10, -3.8], [-7.5, -6], [8.6, -6], [10.4, -4.2], [10.4, 4.9], [9.4, 5.9], [-10, 5.9]];
-export const meeting = [[-9.1, -3.5], [-7.2, -5.2], [-2.1, -5.2], [-2.1, 1.2], [-9.1, 1.2]];
-export const workArea = [[-.7, -5.2], [8.6, -5.2], [9.4, -4.4], [9.4, -.4], [-.7, -.4]];
-export const meetingWalls = meeting.flatMap((start, index) => {
+// 场景布局数据。区域（zone）是唯一的真源：
+// 每个区域包含 floor（占地多边形）、walls（会阻挡的墙段）、areas（装饰地面）、
+// obstacles（碰撞盒）、seats（座位）和 map/mapFurniture（小地图样式）。
+// office.js 仍然消费下面这些具名导出构建主办公区，保持原有几何不变。
+// 新增区域时只需要在 zones 里追加数据，并在 zones.js 里提供对应几何构建。
+
+const officeFloor = [[-10, -3.8], [-7.5, -6], [8.6, -6], [10.4, -4.2], [10.4, 4.9], [9.4, 5.9], [-10, 5.9]];
+const meeting = [[-9.1, -3.5], [-7.2, -5.2], [-2.1, -5.2], [-2.1, 1.2], [-9.1, 1.2]];
+const workArea = [[-.7, -5.2], [8.6, -5.2], [9.4, -4.4], [9.4, -.4], [-.7, -.4]];
+const meetingWalls = meeting.flatMap((start, index) => {
   const end = meeting[(index + 1) % meeting.length];
   return index === 3
     ? [[start, [-3.6, 1.2]], [[-5.4, 1.2], end]]
     : [[start, end]];
 });
+
+// 入口附近的走廊区域，仅用于状态栏定位，不参与碰撞。
+const entryArea = [[6, 1], [10.4, 1], [10.4, 4.9], [9.4, 5.9], [6, 5.9]];
+
 export const destinations = {
   meeting: { point: [-4.5, -.3], label: '悉尼歌剧院会议室' },
   desks: { point: [5.4, -.65], label: '开放工位' },
   entry: { point: [7.9, 3.4], label: '走廊入口' },
 };
+
 export const desks = [1, 3, 5, 7].flatMap(x => [
   { x, z: -4.3, facing: 1 },
   { x, z: -2.05, facing: -1 },
@@ -30,9 +41,51 @@ export const meetingSeats = conferenceChairs.map((chair, index) => ({
   ...chair, id: 'meeting-' + index, label: '会议室座位', height: .55,
 }));
 export const benchSeat = { id: 'bench', x: bench.x, z: bench.z, facing: -1, label: '走廊长椅', height: .53 };
-export const seatsById = new Map([...deskSeats, ...meetingSeats, benchSeat].map(seat => [seat.id, seat]));
 
+// 主办公区的碰撞体。顺序与改版前一致，保证 canWalk 逐点等价。
+const officeObstacles = [
+  { x: bench.x, z: bench.z, width: bench.width, depth: bench.depth },
+  { x: conference.x, z: conference.z, width: conference.width, depth: conference.depth },
+  ...desks.map(({ x, z }) => ({ x, z, width: 1.72, depth: .76 })),
+  ...[...meetingSeats, ...deskSeats].map(({ x, z }) => ({ x, z, width: .55, depth: .55 })),
+  ...planters.map(([x, z]) => ({ x, z, width: .64, depth: .64 })),
+];
+
+const officeSeats = [...deskSeats, ...meetingSeats, benchSeat];
+
+export const zones = [
+  {
+    id: 'office',
+    label: '走廊',
+    // 由 office.js 构建，zones.js 跳过。
+    build: 'office',
+    floor: officeFloor,
+    boundary: 'exterior',
+    walls: meetingWalls,
+    areas: [
+      { id: 'meeting', polygon: meeting, label: destinations.meeting.label, fill: '#a8ccbb' },
+      { id: 'workArea', polygon: workArea, label: destinations.desks.label, fill: '#e0cfad' },
+      { id: 'entry', polygon: entryArea, label: destinations.entry.label, fill: null },
+    ],
+    obstacles: officeObstacles,
+    seats: officeSeats,
+    map: { fill: '#e5e6d8', stroke: '#9eb2a4' },
+    mapFurniture: desks.map(({ x, z }) => ({ x, z, width: 1.18, depth: .4, color: '#9c785c' })),
+  },
+];
+
+// 兼容旧接口：office.js 依赖这些具名导出。
+export const floor = officeFloor;
+export { meeting, workArea, meetingWalls };
+
+const allSeats = zones.flatMap(zone => zone.seats ?? []);
+export const seatsById = new Map(allSeats.map(seat => [seat.id, seat]));
+
+// 座位接近点：默认沿 z 轴（facing 为 1 时面向 +z，从背后接近）。
 export function seatApproaches(seat) {
+  if (seat.axis === 'x') {
+    return [0, -.57, .57].map(offset => [seat.x - seat.facing * .63, seat.z + offset]);
+  }
   return [0, -.57, .57].map(offset => [seat.x + offset, seat.z - seat.facing * .63]);
 }
 
@@ -43,4 +96,40 @@ export function inside([x, z], polygon) {
     if ((az > z) !== (bz > z) && x < ax + (bx - ax) * (z - az) / (bz - az)) enclosed = !enclosed;
   }
   return enclosed;
+}
+
+export function polygonArea(polygon) {
+  let area = 0;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    area += polygon[j][0] * polygon[i][1] - polygon[i][0] * polygon[j][1];
+  }
+  return Math.abs(area) / 2;
+}
+
+// 状态栏定位：优先匹配更小的内部区域（接待区/茶水间），再匹配装饰区域，
+// 最后回退到区域自身的标签。
+export function zoneLabelAt(x, z) {
+  const point = [x, z];
+  const interior = zones
+    .filter(zone => zone.boundary === 'interior' && inside(point, zone.floor))
+    .sort((a, b) => polygonArea(a.floor) - polygonArea(b.floor));
+  if (interior.length) return interior[0].label;
+  for (const zone of zones) {
+    for (const area of zone.areas ?? []) {
+      if (area.label && inside(point, area.polygon)) return area.label;
+    }
+  }
+  return zones.find(zone => inside(point, zone.floor))?.label ?? '走廊';
+}
+
+// 小地图与寻路网格共用的平面包围盒。
+export function floorBounds(extra = 0) {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const zone of zones) {
+    for (const [x, z] of zone.floor) {
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+      minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+    }
+  }
+  return { minX: minX - extra, maxX: maxX + extra, minZ: minZ - extra, maxZ: maxZ + extra };
 }
