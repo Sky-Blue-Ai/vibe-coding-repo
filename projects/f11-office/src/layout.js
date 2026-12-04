@@ -211,6 +211,8 @@ const rooftopBench = {
   facing: 1, label: '天台长椅', height: .5, style: 'bench',
 };
 const rooftopPlanters = [[-6.9, -4.5], [6.9, -4.5], [-6.9, 4.5], [6.9, 4.5]];
+// 串灯两端立杆：与 roof.js 的几何共用同一份坐标，并各占一个约 .12m 的碰撞盒。
+const rooftopPoles = [[-7.05, 3.55], [7.05, 3.55]];
 // 南侧楼梯间：视觉上是一间小屋，碰撞盒挡住整块占地。
 const rooftopStair = { x: 0, z: 4.95, width: 3.0, depth: 1.0 };
 
@@ -221,6 +223,7 @@ const rooftopObstacles = [
   ...rooftopChairs.map(({ x, z }) => ({ x, z, width: .55, depth: .55 })),
   { ...rooftopBenchBody },
   ...rooftopPlanters.map(([x, z]) => ({ x, z, width: .9, depth: .9 })),
+  ...rooftopPoles.map(([x, z]) => ({ x, z, width: .12, depth: .12 })),
 ];
 
 const rooftopZone = {
@@ -247,6 +250,7 @@ const rooftopZone = {
     ...rooftopChairs.map(({ x, z }) => ({ x, z, width: .55, depth: .55, color: '#7b8b7d' })),
     { ...rooftopBenchBody, color: '#8a6a4c' },
     ...rooftopPlanters.map(([x, z]) => ({ x, z, width: .9, depth: .9, color: '#456f47' })),
+    ...rooftopPoles.map(([x, z]) => ({ x, z, width: .12, depth: .12, color: '#6d7a7b' })),
   ],
 };
 
@@ -260,6 +264,7 @@ export const rooftopLayout = {
   chairs: rooftopChairs,
   bench: rooftopBenchBody,
   planters: rooftopPlanters,
+  poles: rooftopPoles,
   stair: rooftopStair,
 };
 

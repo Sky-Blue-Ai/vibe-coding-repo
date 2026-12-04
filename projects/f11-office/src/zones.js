@@ -28,6 +28,39 @@ const stoolPostGeometry = new THREE.CylinderGeometry(.035, .035, .66, 10);
 const stoolBaseGeometry = new THREE.CylinderGeometry(.19, .21, .04, 16);
 const footrestGeometry = new THREE.TorusGeometry(.16, .014, 6, 18);
 
+// 新增区域的长期资源：模块级材质/几何体与地签纹理在场景切换时复用。
+export const zonesShared = {
+  materials: new Set(Object.values(surfaces)),
+  geometries: new Set([
+    boxGeometry, roundedGeometry, postGeometry, baseGeometry,
+    stoolSeatGeometry, stoolPostGeometry, stoolBaseGeometry, footrestGeometry,
+  ]),
+  textures: new Set(),
+};
+
+const labelTextures = new Map();
+
+function labelTexture({ text, color }) {
+  const key = `${text}|${color}`;
+  let texture = labelTextures.get(key);
+  if (!texture) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 768;
+    canvas.height = 128;
+    const context = canvas.getContext('2d');
+    context.fillStyle = color;
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.font = 'bold 64px "PingFang SC", system-ui, sans-serif';
+    context.fillText(text, 384, 70, 730);
+    texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    labelTextures.set(key, texture);
+    zonesShared.textures.add(texture);
+  }
+  return texture;
+}
+
 function solid(parent, geometry, surface, x, y, z) {
   const mesh = new THREE.Mesh(geometry, surface);
   mesh.position.set(x, y, z);
@@ -115,19 +148,8 @@ function stool(group) {
 }
 
 function floorLabel(parent, { text, x, z, width, color }) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 768;
-  canvas.height = 128;
-  const context = canvas.getContext('2d');
-  context.fillStyle = color;
-  context.textAlign = 'center';
-  context.textBaseline = 'middle';
-  context.font = 'bold 64px "PingFang SC", system-ui, sans-serif';
-  context.fillText(text, 384, 70, 730);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
   const label = new THREE.Mesh(new THREE.PlaneGeometry(width, width / 6),
-    new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }));
+    new THREE.MeshBasicMaterial({ map: labelTexture({ text, color }), transparent: true, depthWrite: false }));
   label.position.set(x, .03, z);
   label.rotation.x = -Math.PI / 2;
   parent.add(label);
@@ -141,7 +163,7 @@ function buildSeat(scene, seat) {
   if (seat.style === 'armchair') armchair(group);
   else if (seat.style === 'stool') stool(group);
   else deskChair(group);
-  mergeStaticMeshes(group);
+  mergeStaticMeshes(group, { keepGeometries: zonesShared.geometries });
   group.traverse(object => {
     if (object.isMesh) object.userData.seats = [seat];
   });
@@ -174,7 +196,7 @@ export function buildZones(scene) {
     for (const label of zone.labels ?? []) floorLabel(scene, label);
   }
 
-  mergeStaticMeshes(building);
-  mergeStaticMeshes(furniture);
+  mergeStaticMeshes(building, { keepGeometries: zonesShared.geometries });
+  mergeStaticMeshes(furniture, { keepGeometries: zonesShared.geometries });
   return { seatingTargets, building, furniture };
 }

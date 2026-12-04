@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { destinations, sceneOrder, scenes, seatApproaches, seatsIn, zoneLabelAtFor } from './layout.js';
 import { sceneNavigations } from './navigation.js';
-import { buildAvatar, buildOffice, poseAvatar } from './office.js';
+import { buildAvatar, buildOffice, officeShared, poseAvatar } from './office.js';
 import { buildZones } from './zones.js';
-import { buildRoof } from './roof.js';
+import { buildRoof, roofShared } from './roof.js';
+import { disposeScene } from './dispose.js';
 import { connectOffice } from './multiplayer.js';
 import { cleanVisitorName, visitorNameLimit } from './visitor.js';
 import { periodName } from './props.js';
@@ -60,6 +61,31 @@ form.addEventListener('submit', event => {
   }
   start(renderer, name);
 });
+
+// DEV-only：统计当前存活的 WebGL buffer。three 的 renderer.info 只暴露
+// geometry/texture 数量，InstancedMesh 的 instance buffer 需要另外观察。
+// 通过包装 context 原型的 createBuffer/deleteBuffer 实现，测试脚本即可用
+// window.__f11buffers() 验证切换场景后没有泄漏。
+function installBufferCounter(renderer) {
+  const gl = renderer.getContext();
+  const proto = Object.getPrototypeOf(gl);
+  if (!proto.__f11LiveBuffers) {
+    const live = new Set();
+    const create = proto.createBuffer;
+    const remove = proto.deleteBuffer;
+    proto.createBuffer = function (...args) {
+      const buffer = create.apply(this, args);
+      live.add(buffer);
+      return buffer;
+    };
+    proto.deleteBuffer = function (buffer) {
+      live.delete(buffer);
+      return remove.call(this, buffer);
+    };
+    Object.defineProperty(proto, '__f11LiveBuffers', { value: live, configurable: true });
+  }
+  return proto.__f11LiveBuffers;
+}
 
 function start(renderer, name) {
   const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 720;
@@ -188,25 +214,9 @@ function start(renderer, name) {
     });
   }
 
-  // 释放旧场景的 GPU 资源；材质/几何体即使来自模块级共享对象，
-  // three 也会在下次渲染时按需重新上传。
-  function disposeScene(target) {
-    const textures = new Set();
-    target.traverse(object => {
-      if (object.geometry) object.geometry.dispose();
-      const materials = object.material
-        ? (Array.isArray(object.material) ? object.material : [object.material])
-        : [];
-      for (const material of materials) {
-        for (const key of ['map', 'emissiveMap', 'roughnessMap', 'metalnessMap', 'normalMap', 'alphaMap']) {
-          if (material[key]) textures.add(material[key].uuid);
-          material[key]?.dispose();
-        }
-        material.dispose();
-      }
-    });
-    if (debug) window.__f11lastDispose = { textures: textures.size };
-  }
+  // 当前 world 对应的长期资源清单；切换时用它告诉 disposeScene 哪些
+  // 模块级/缓存对象不能释放。必须在换掉 sceneId 之前保存上一份。
+  let worldShared = null;
 
   const interactionHint = document.createElement('p');
   interactionHint.textContent = '物件互动仅本地 · 联机暂不同步';
@@ -235,15 +245,19 @@ function start(renderer, name) {
   }
 
   function loadScene(id) {
+    const previousShared = worldShared;
     sceneId = id;
     sceneDef = scenes[id];
     nav = sceneNavigations[id];
     if (world.children.length) {
       // 只释放上一个场景的世界对象；天空/灯光装置常驻，不随切换重建。
-      disposeScene(world);
+      // worldShared 是上一个场景的长期资源清单，缓存纹理/模块级材质会被跳过。
+      const disposed = disposeScene(world, previousShared);
+      if (debug) window.__f11lastDispose = disposed;
       world.clear();
       peers.clear();
     }
+    worldShared = id === 'office' ? officeShared : roofShared;
 
     route = [];
     pendingSeat = seated = awaitingSeat = null;
@@ -726,24 +740,40 @@ function start(renderer, name) {
   let autoAccum = 0;
   let debugFrames = 0, debugSince = 0;
   if (debug) {
+    const liveBuffers = installBufferCounter(renderer);
+    window.__f11buffers = () => liveBuffers.size;
     window.__f11debug = () => ({
       calls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,
       geometries: renderer.info.memory.geometries,
       textures: renderer.info.memory.textures,
+      buffers: liveBuffers.size,
       dpr: renderer.getPixelRatio(),
       lightsOn: lighting.lightsOn,
       hour: lighting.hour,
       screenLowered: features.projector?.lowered ?? false,
     });
     window.__f11setTime = setTime;
+    window.__f11world = () => {
+      const geometries = new Set(), materials = new Set(), textures = new Set();
+      world.traverse(object => {
+        if (object.geometry) geometries.add(object.geometry);
+        const list = object.material ? (Array.isArray(object.material) ? object.material : [object.material]) : [];
+        for (const material of list) {
+          if (!material) continue;
+          materials.add(material);
+          for (const value of Object.values(material)) if (value?.isTexture) textures.add(value);
+        }
+      });
+      return { geometries: geometries.size, materials: materials.size, textures: textures.size };
+    };
     window.__f11textures = () => {
       const textures = new Set();
       scene.traverse(object => {
         const materials = object.material ? (Array.isArray(object.material) ? object.material : [object.material]) : [];
         for (const material of materials) {
-          for (const key of ['map', 'emissiveMap', 'roughnessMap', 'metalnessMap', 'normalMap', 'alphaMap']) {
-            if (material[key]) textures.add(material[key].uuid);
+          for (const value of Object.values(material ?? {})) {
+            if (value?.isTexture) textures.add(value.uuid);
           }
         }
       });
@@ -751,8 +781,8 @@ function start(renderer, name) {
       world.traverse(object => {
         const materials = object.material ? (Array.isArray(object.material) ? object.material : [object.material]) : [];
         for (const material of materials) {
-          for (const key of ['map', 'emissiveMap', 'roughnessMap', 'metalnessMap', 'normalMap', 'alphaMap']) {
-            if (material[key]) worldTextures.add(material[key].uuid);
+          for (const value of Object.values(material ?? {})) {
+            if (value?.isTexture) worldTextures.add(value.uuid);
           }
         }
       });

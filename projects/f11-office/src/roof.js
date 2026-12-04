@@ -75,6 +75,15 @@ function deckTexture() {
 const boxGeometry = new THREE.BoxGeometry();
 const roundedGeometry = new RoundedBoxGeometry(1, 1, 1, 2, .06);
 
+// 天台的长期资源清单：材质/几何体模块级复用，甲板纹理也只画一次。
+// disposeScene 会跳过这些对象，只释放每次 buildRoof 动态创建的城市实例、
+// 铭牌纹理与角色名牌等。
+export const roofShared = {
+  materials: new Set(Object.values(surfaces)),
+  geometries: new Set([boxGeometry, roundedGeometry]),
+  textures: new Set([surfaces.deck.map].filter(Boolean)),
+};
+
 function solid(parent, geometry, surface, x, y, z) {
   const mesh = new THREE.Mesh(geometry, surface);
   mesh.position.set(x, y, z);
@@ -243,8 +252,8 @@ function stairHouse(parent, { x, z, width, depth }) {
   parent.add(sign);
 }
 
-function stringLights(parent, scene) {
-  const poles = [[-7.05, 3.55], [7.05, 3.55]];
+function stringLights(parent) {
+  const poles = rooftopLayout.poles;
   for (const [x, z] of poles) {
     solid(parent, new THREE.CylinderGeometry(.045, .06, 2.9, 10), surfaces.metal, x, 1.45, z);
     solid(parent, new THREE.SphereGeometry(.075, 10, 8), surfaces.rail, x, 2.92, z);
@@ -272,7 +281,9 @@ function stringLights(parent, scene) {
   for (const [x, z] of [[0, 3.55], [0, -.6], [5.4, -3.6]]) {
     const lamp = new THREE.PointLight('#ffd6a0', 9, 8.5, 2);
     lamp.position.set(x, 2.4, z);
-    scene.add(lamp);
+    // 挂在 world 内的 structure 上，切换场景时随 world.clear() 一起移除；
+    // 直接 scene.add 会让每次进天台都累积 3 盏灯。
+    parent.add(lamp);
   }
 }
 
@@ -376,7 +387,7 @@ function buildSeat(scene, seat) {
   scene.add(group);
   if (seat.style === 'bench') benchSeat(group, 2.6);
   else patioChair(group);
-  mergeStaticMeshes(group);
+  mergeStaticMeshes(group, { keepGeometries: roofShared.geometries });
   group.traverse(object => {
     if (object.isMesh) object.userData.seats = [seat];
   });
@@ -399,7 +410,7 @@ export function buildRoof(scene) {
     railing(structure, wall);
   }
   stairHouse(structure, stair);
-  stringLights(structure, scene);
+  stringLights(structure);
 
   for (const table of tables) {
     diningTable(decor, table, tableSize);
@@ -414,8 +425,8 @@ export function buildRoof(scene) {
   scene.add(skyline);
   const city = buildSkyline(skyline);
 
-  mergeStaticMeshes(structure);
-  mergeStaticMeshes(decor);
+  mergeStaticMeshes(structure, { keepGeometries: roofShared.geometries });
+  mergeStaticMeshes(decor, { keepGeometries: roofShared.geometries });
 
   return {
     seatingTargets,

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { bench, benchSeat, conference, deskSeats, desks, floor, meeting, meetingSeats, meetingWalls, planters, workArea } from './layout.js';
-import { makeFinishes } from './finishes.js';
+import { makeFinishes, registerFinishTextures } from './finishes.js';
 import { createCoffeeCycle, createProjectorToggle, createWaterCycle } from './props.js';
 import { mergeStaticMeshes } from './merge.js';
+import { zonesShared } from './zones.js';
 
 const material = (color, options) => new THREE.MeshStandardMaterial({ color, roughness: .82, ...options });
 const surfaces = {
@@ -185,6 +186,28 @@ const carafeGeometry = new THREE.CylinderGeometry(.072, .066, .24, 14);
 const penGeometry = new THREE.CylinderGeometry(.006, .006, .14, 5);
 const tableTopGeometry = new THREE.CylinderGeometry(.31, .31, .045, 20);
 const bookMaterial = new THREE.MeshStandardMaterial({ roughness: .84 });
+
+// 办公室的长期资源清单：模块级材质/几何体与缓存纹理跨切换复用，
+// disposeScene 按这份清单跳过它们，只释放每次 buildOffice 动态创建的对象。
+export const officeShared = {
+  materials: new Set([
+    ...Object.values(surfaces),
+    ...Object.values(decor),
+    leafClusterMaterial,
+    bookMaterial,
+    ...zonesShared.materials,
+  ]),
+  geometries: new Set([
+    boxGeometry, roundedGeometry,
+    wheelGeometry, mugGeometry, penCupGeometry,
+    potGeometry, soilGeometry, stemGeometry, leafGeometry,
+    tallPotGeometry, smallPotGeometry, cupGeometry, carafeGeometry, penGeometry, tableTopGeometry,
+    ...zonesShared.geometries,
+  ]),
+  // 与 zones.js 共用同一个 Set：新增区域地签、办公室地签与 finishes 纹理
+  // 都会在首次构建时登记进来，disposeScene 统一跳过。
+  textures: zonesShared.textures,
+};
 
 function succulent(parent, x, y, z, scale = 1) {
   const pot = solid(parent, smallPotGeometry, surfaces.brick, x, y + .05 * scale, z);
@@ -500,19 +523,33 @@ function projectorScreen(parent) {
   return { group, toggle, update, get lowered() { return state.lowered; } };
 }
 
+// 地签纹理只画一次并缓存；它们和 makeFinishes 一样是长期资源。
+const labelTextures = new Map();
+
+function labelTexture(title, color) {
+  const key = `${title}|${color}`;
+  let texture = labelTextures.get(key);
+  if (!texture) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 768;
+    canvas.height = 128;
+    const context = canvas.getContext('2d');
+    context.fillStyle = color;
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.font = 'bold 70px "PingFang SC", system-ui, sans-serif';
+    context.fillText(title, 384, 70, 730);
+    texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    labelTextures.set(key, texture);
+    officeShared.textures.add(texture);
+  }
+  return texture;
+}
+
 function floorLabel(parent, title, x, z, width, color) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 768;
-  canvas.height = 128;
-  const context = canvas.getContext('2d');
-  context.fillStyle = color;
-  context.textAlign = 'center';
-  context.textBaseline = 'middle';
-  context.font = 'bold 70px "PingFang SC", system-ui, sans-serif';
-  context.fillText(title, 384, 70, 730);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  const label = new THREE.Mesh(new THREE.PlaneGeometry(width, width / 6), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }));
+  const label = new THREE.Mesh(new THREE.PlaneGeometry(width, width / 6),
+    new THREE.MeshBasicMaterial({ map: labelTexture(title, color), transparent: true, depthWrite: false }));
   label.position.set(x, .028, z);
   label.rotation.x = -Math.PI / 2;
   parent.add(label);
@@ -591,7 +628,7 @@ function buildBuilding(scene) {
     off: new THREE.Color('#464b46'),
   };
   // The shell is static: merge by material to cut draw calls (city is instanced).
-  mergeStaticMeshes(building);
+  mergeStaticMeshes(building, { keepGeometries: officeShared.geometries });
   return building;
 }
 
@@ -702,6 +739,8 @@ function buildCity(parent) {
 
 export function buildOffice(scene) {
   const { stone, wood, weave, screen, rugMeeting, rugLounge, rugEntry, paintings, cork, clock } = makeFinishes();
+  // 这 13 张纹理只在首次加载时创建，之后切换场景都复用。
+  registerFinishTextures(officeShared.textures);
   surfaces.floor.setValues({ map: stone, roughnessMap: stone });
   for (const finish of [surfaces.wood, surfaces.lightWood]) finish.setValues({ map: wood });
   for (const finish of [surfaces.meeting, surfaces.carpet, surfaces.chair, surfaces.seat]) finish.setValues({ map: weave });
@@ -719,7 +758,7 @@ export function buildOffice(scene) {
     build(group);
     // Merge inside each seat group: the group stays an independent raycast
     // target, but a workstation drops from ~30 draw calls to a handful.
-    mergeStaticMeshes(group);
+    mergeStaticMeshes(group, { keepGeometries: officeShared.geometries });
     for (const mesh of group.children) mesh.userData.seats = seats;
     seating.push(group);
   }
@@ -806,7 +845,7 @@ export function buildOffice(scene) {
   floorLabel(decor, '悉尼歌剧院会议室', -5.9, .43, 4.1, '#e7dfc8');
   floorLabel(decor, '开放工位', 4, -.66, 3, '#efe2c9');
   floorLabel(decor, '走廊入口', 8.28, 4.62, 2.4, '#f3e7d2');
-  mergeStaticMeshes(decor);
+  mergeStaticMeshes(decor, { keepGeometries: officeShared.geometries });
   return { seatingTargets: seating, building: buildBuilding(scene), interactables, features, decor };
 }
 

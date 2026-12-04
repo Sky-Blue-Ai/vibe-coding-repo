@@ -103,6 +103,16 @@ test('switching back to the office reproduces the exact pre-switch walkability',
   assert.deepEqual(afterModule, before);
 });
 
+test('rooftop string-light poles block their footprints', () => {
+  const nav = sceneNavigations.rooftop;
+  for (const [x, z] of [[-7.05, 3.55], [7.05, 3.55]]) {
+    assert.equal(nav.canWalk(x, z), false, `pole at ${x},${z} must block walking`);
+    assert.equal(nav.canWalk(x + .2, z), false, `pole at ${x},${z} needs a real collision box`);
+  }
+  // 两根立杆之间仍是通行的甲板。
+  assert.equal(nav.canWalk(0, 3.55), true);
+});
+
 test('rooftop railing and furniture are blocked at their footprints', () => {
   const nav = sceneNavigations.rooftop;
   // 楼梯间、两张餐桌中心、长椅中心、角落花箱都不可走。
