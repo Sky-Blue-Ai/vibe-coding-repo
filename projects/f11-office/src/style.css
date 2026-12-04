@@ -97,6 +97,27 @@ button:focus-visible, input:focus-visible { outline: 2px solid #147e69; outline-
   opacity: .5;
   background: #f1f3ea;
 }
+/* 联机切换等待服务端确认：按钮禁用并显示一个小转圈。 */
+.scene-tools button.is-loading {
+  cursor: progress;
+  opacity: .85;
+  background: #e8f0e5;
+}
+.scene-tools button.is-loading::after {
+  content: '';
+  display: inline-block;
+  width: .66em;
+  height: .66em;
+  margin-left: .35em;
+  border: 2px solid #168673;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: scene-loading .8s linear infinite;
+  vertical-align: -.05em;
+}
+@keyframes scene-loading {
+  to { transform: rotate(360deg); }
+}
 .scene-notice {
   position: absolute;
   top: 150px;

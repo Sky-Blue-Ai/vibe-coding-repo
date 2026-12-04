@@ -1,4 +1,5 @@
 import { Client } from '@colyseus/sdk';
+import { isSceneId, scenePlayers } from './layout.js';
 
 // 联机服务地址只认 window.F11_OFFICE_SERVER（部署方在页面加载前设置），否则用同源。
 // 不读取 URL 参数：?server= 会把访客昵称 POST 到任意地址，是可被分享链接利用的攻击面。
@@ -39,7 +40,9 @@ export function officeServer() {
 }
 
 export function connectOffice(name, {
+  sceneId: initialScene = 'office',
   onStatus, onJoin, onPeers, onSeatResult, onInteract, onInteractState, onInteractResult,
+  onSceneChange, onSceneError,
 }) {
   const server = officeServer();
   let client = null;
@@ -52,10 +55,17 @@ export function connectOffice(name, {
   }
   if (server.notice) console.warn('multiplayer:', server.notice);
 
+  // activeScene 是「客户端已确认」的场景；切换中仍保持旧值，直到服务端 ack。
+  // 这样 schema 先于 scene-changed 到达时，peers / 互动状态不会被提前切走。
+  let activeScene = isSceneId(initialScene) ? initialScene : 'office';
+  let pendingScene = null;
+  // scene-changed 可能先于 schema patch 到达：ack 后等待 schema 追上目标场景，
+  // 期间不要因为「旧 sceneId 还在」而把客户端切回去。
+  let sceneAckPending = null;
   let room = null, online = false, lastPose = null, lastSent = -Infinity;
   let attempts = 0, retryTimer = null, connecting = false, stopped = false;
-  // 只在房间级互动状态真正变化时通知界面，避免 15Hz 的 pose 同步反复触发。
-  let lastInteractState = { lightsOn: null, screenLowered: null };
+  // 每个场景单独记录已下发的互动状态，避免 15Hz 的 pose 同步反复触发界面。
+  const lastInteractState = new Map();
 
   function retryDelay() {
     return Math.min(RETRY_BASE * 2 ** Math.max(0, attempts - 1), RETRY_LIMIT);
@@ -83,7 +93,8 @@ export function connectOffice(name, {
     connecting = true;
     if (attempts === 0) onStatus(server.notice || '连接多人房间…');
     try {
-      const joined = await client.join('office', { name });
+      // 新 session 仍带当前本地场景；服务端据此决定出生点。断线重连不扩展身份保持。
+      const joined = await client.join('office', { name, sceneId: activeScene });
       connecting = false;
       if (stopped) {
         try { await joined.leave(); } catch { /* 已经断开 */ }
@@ -96,41 +107,102 @@ export function connectOffice(name, {
       function sync(state) {
         const me = state?.players?.get(joined.sessionId);
         if (!me || room !== joined) return;
+        // 服务端把玩家放到了别的场景（例如非法 join 回落办公室）：采纳并重建。
+        const serverScene = isSceneId(me.sceneId) ? me.sceneId : 'office';
+        if (sceneAckPending) {
+          // schema 已经追上 ack 的目标场景后结束等待；旧值期间不做反向采纳。
+          if (serverScene === sceneAckPending) sceneAckPending = null;
+        } else if (!pendingScene && serverScene !== activeScene) {
+          activeScene = serverScene;
+          onSceneChange?.({
+            sessionId: joined.sessionId,
+            sceneId: serverScene,
+            ok: true,
+            request: null,
+            x: me.x,
+            z: me.z,
+            heading: me.heading,
+          });
+        }
         if (!online) {
           online = true;
           onJoin(me);
         }
-        onStatus(`${me.name} · ${state.players.size} 人在线`);
-        onPeers([...state.players].filter(([id]) => id !== joined.sessionId));
-        // 灯 / 投影幕随 schema 到达：新加入时是快照，之后是服务端权威变更。
-        // 旧版服务端没有这两个字段时不动本地状态，避免误把灯关掉。
-        if (typeof state.lightsOn === 'boolean' && typeof state.screenLowered === 'boolean') {
-          const lightsOn = state.lightsOn;
-          const screenLowered = state.screenLowered;
-          if (lightsOn !== lastInteractState.lightsOn || screenLowered !== lastInteractState.screenLowered) {
-            lastInteractState = { lightsOn, screenLowered };
-            onInteractState?.(lastInteractState);
+        const visible = scenePlayers([...state.players], activeScene);
+        const sceneState = state.sceneStates?.get?.(activeScene);
+        onStatus(`${me.name} · ${visible.length} 人在线`);
+        onPeers(visible.filter(([id]) => id !== joined.sessionId));
+        // 灯 / 投影幕按场景读取；新加入时是快照，之后是服务端权威变更。
+        // 旧版服务端没有 sceneStates 时，办公室回退到房间级字段，避免误关灯。
+        const nextState = sceneState
+          ? { lightsOn: sceneState.lightsOn, screenLowered: sceneState.screenLowered }
+          : activeScene === 'office' && typeof state.lightsOn === 'boolean'
+            ? { lightsOn: state.lightsOn, screenLowered: state.screenLowered }
+            : null;
+        if (nextState && typeof nextState.lightsOn === 'boolean' && typeof nextState.screenLowered === 'boolean') {
+          const last = lastInteractState.get(activeScene);
+          if (!last || last.lightsOn !== nextState.lightsOn || last.screenLowered !== nextState.screenLowered) {
+            lastInteractState.set(activeScene, nextState);
+            onInteractState?.(nextState, activeScene);
           }
         }
       }
 
       joined.onStateChange(sync);
-      joined.onMessage('seat-result', onSeatResult);
+      joined.onMessage('seat-result', message => {
+        // 切换场景后旧场景的座位结果不再影响当前界面。
+        if (message?.sceneId && message.sceneId !== activeScene) return;
+        onSeatResult?.(message);
+      });
       joined.onMessage('interact', message => {
         if (!message || typeof message !== 'object') return;
-        // 广播发给所有人（含发起者）：pulse 由发起者从服务端广播播放，
+        // 同场景才播放：服务端已经按场景推送，这里再兜一层客户端过滤。
+        if ((message.sceneId ?? 'office') !== activeScene) return;
+        // 广播发给同场景所有人（含发起者）：pulse 由服务端广播播放，
         // 这样被拒绝时本地不会留下只有自己看得见的 ghost 动画。
         onInteract?.(message);
       });
-      joined.onMessage('interact-result', message => onInteractResult?.(message));
+      joined.onMessage('interact-result', message => {
+        if (message?.sceneId && message.sceneId !== activeScene) return;
+        onInteractResult?.(message);
+      });
+      joined.onMessage('scene-changed', message => {
+        if (!message || typeof message !== 'object') return;
+        if (message.sessionId === joined.sessionId) {
+          if (message.ok === false) {
+            if (!pendingScene || (message.request !== null && message.request !== pendingScene.request)) return;
+            pendingScene = null;
+            onSceneError?.(message);
+            return;
+          }
+          activeScene = isSceneId(message.sceneId) ? message.sceneId : activeScene;
+          pendingScene = null;
+          sceneAckPending = activeScene;
+          lastPose = null;
+          // 强制下一次 sync 重新下发目标场景状态，覆盖场景重建后的本地值。
+          lastInteractState.delete(activeScene);
+          onSceneChange?.(message);
+          // 在 main 完成 loadScene 之后，用最新 schema 重建同场景 peers / 互动状态。
+          sync(joined.state);
+          return;
+        }
+        // 其他玩家切换场景：立即按新的 sceneId 过滤 peers。
+        sync(joined.state);
+      });
       joined.onLeave(() => {
         // 旧房间的 leave 可能晚于新连接到达，别清掉新连接的 room。
         if (room !== joined) return;
         room = null;
         online = false;
         lastPose = null;
+        sceneAckPending = null;
         // 断线期间本地互动不会发出去；重连后强制用服务端快照覆盖。
-        lastInteractState = { lightsOn: null, screenLowered: null };
+        lastInteractState.clear();
+        if (pendingScene) {
+          const request = pendingScene.request;
+          pendingScene = null;
+          onSceneError?.({ ok: false, reason: 'disconnected', sceneId: activeScene, request });
+        }
         onPeers([]);
         onSeatResult({ disconnected: true });
         if (stopped) return;
@@ -148,25 +220,38 @@ export function connectOffice(name, {
   return {
     get online() { return online; },
     get sessionId() { return room?.sessionId ?? ''; },
+    get sceneId() { return activeScene; },
+    get switching() { return Boolean(pendingScene); },
     pose(x, z, heading, force = false) {
+      // 切换确认前不发送旧场景坐标，避免服务端已换场景后接受错位 pose。
+      if (!online || pendingScene) return;
       const now = performance.now();
-      if (!online || (!force && now - lastSent < 65)) return;
+      if (!force && now - lastSent < 65) return;
       if (!force && lastPose && Math.hypot(x - lastPose.x, z - lastPose.z) < .008 && Math.abs(heading - lastPose.heading) < .015) return;
       lastPose = { x, z, heading };
       lastSent = now;
       room.send('pose', lastPose);
     },
     sit(seatId, request) {
+      if (pendingScene) return;
       room?.send('sit', { seatId, request });
     },
     stand() {
-      if (!online) return;
+      if (!online || pendingScene) return;
       lastPose = null;
       room.send('stand');
     },
+    // 在线切换场景：返回 false 表示当前不可发（离线 / 已在目标场景 / 非白名单）。
+    switchScene(sceneId, request) {
+      if (!online || !room || pendingScene) return false;
+      if (!isSceneId(sceneId) || sceneId === activeScene) return false;
+      pendingScene = { sceneId, request };
+      room.send('switch-scene', { sceneId, request });
+      return true;
+    },
     // 返回是否真的发给了服务端；单机模式只保留本地表现。
     interact(objectId, action) {
-      if (!online || !room) return false;
+      if (!online || !room || pendingScene) return false;
       room.send('interact', { objectId, action });
       return true;
     },
