@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#eef3ed">
+  <title>F11 办公室 · iframe 嵌入</title>
+  <style>
+    [hidden] { display: none !important; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      color: #24302f;
+      background: #e5ebe4;
+      font-family: "Instrument Sans", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    /* 被嵌入时只显示 3D 容器；宿主示例页的样式不会进入这里。 */
+    .embed-root { position: fixed; inset: 0; margin: 0; padding: 0; }
+
+    .demo {
+      min-height: 100dvh;
+      padding: 24px;
+      background:
+        radial-gradient(ellipse at 20% 0%, #ffffff 0%, #eef3ed 48%, #dbe6dc 100%);
+    }
+    .demo-head { max-width: 1180px; margin: 0 auto 18px; }
+    .demo-head h1 { margin: 0 0 6px; font-size: clamp(20px, 3vw, 30px); letter-spacing: -0.02em; }
+    .demo-head p { margin: 0; color: #4b5b57; line-height: 1.6; }
+    .demo code { padding: 1px 5px; border-radius: 5px; background: #ffffffa8; font-size: 0.92em; }
+    .demo-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 340px;
+      gap: 18px;
+      max-width: 1180px;
+      margin: 0 auto;
+      align-items: start;
+    }
+    .demo-stage {
+      overflow: hidden;
+      border: 1px solid #cbd8cc;
+      border-radius: 18px;
+      background: #cad9ce;
+      box-shadow: 0 24px 70px #1c3a2d1f;
+    }
+    .demo-frame { display: block; width: 100%; height: min(68vh, 680px); border: 0; background: #eef3ed; }
+    .demo-panel { display: grid; gap: 12px; }
+    .demo-card {
+      padding: 14px;
+      border: 1px solid #cfdbd0;
+      border-radius: 14px;
+      background: #ffffffd6;
+      backdrop-filter: blur(10px);
+    }
+    .demo-card h2 { margin: 0 0 10px; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: #62716d; }
+    .demo-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+    .demo-row:last-child { margin-bottom: 0; }
+    .demo-card label { display: grid; gap: 4px; margin-bottom: 8px; font-size: 13px; color: #4b5b57; }
+    .demo-card input, .demo-card select {
+      min-width: 0;
+      padding: 7px 9px;
+      border: 1px solid #b9c9bb;
+      border-radius: 8px;
+      background: #fff;
+      color: inherit;
+      font: inherit;
+    }
+    .demo-card input[type="color"] { width: 48px; height: 34px; padding: 2px; }
+    .demo-card button {
+      padding: 7px 11px;
+      border: 1px solid #aec3b1;
+      border-radius: 8px;
+      background: #f8fbf5;
+      color: #184c3f;
+      font: inherit;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .demo-card button:hover { background: #edf5e8; }
+    .demo-card button:disabled { cursor: not-allowed; opacity: 0.5; }
+    .demo-ready {
+      max-height: 160px;
+      margin: 0;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 11px;
+      line-height: 1.5;
+      color: #31443f;
+    }
+    .demo-log { max-height: 240px; margin: 0; padding: 0; overflow: auto; list-style: none; }
+    .demo-log li { padding: 6px 0; border-top: 1px solid #e2e8df; font-size: 12px; line-height: 1.45; }
+    .demo-log li:first-child { border-top: 0; }
+    .demo-log strong { color: #184c3f; }
+    .demo-log .muted { color: #74837f; }
+    .demo-status { margin: 0 0 10px; font-size: 13px; color: #4b5b57; }
+    @media (max-width: 860px) {
+      .demo { padding: 14px; }
+      .demo-layout { grid-template-columns: minmax(0, 1fr); }
+      .demo-frame { height: 52vh; }
+    }
+  </style>
+</head>
+<body>
+  <!-- 被 iframe 嵌入时显示这个容器；createSpace 会在这里生成 3D 视图与覆盖层。 -->
+  <main id="f11-embed" class="embed-root" aria-label="F11 办公室 3D 空间" hidden></main>
+
+  <!-- 直接打开 embed.html 时的同源宿主示例。它只用原生 postMessage，不依赖构建工具。 -->
+  <main id="embed-demo" class="demo" hidden>
+    <header class="demo-head">
+      <h1>F11 办公室 · iframe 宿主示例</h1>
+      <p>
+        下面的 iframe 以 <code>embed.html?embed=1</code> 加载 SDK；宿主只通过
+        <code>postMessage</code> 发 <code>f11:init</code> / <code>f11:command</code>，
+        并接收 <code>f11:ready</code> / <code>f11:event</code> / <code>f11:response</code>。
+        同源嵌入不需要额外配置；跨域宿主需要在 iframe URL 上带 <code>&amp;origin=</code>。
+      </p>
+    </header>
+    <div class="demo-layout">
+      <section class="demo-stage" aria-label="嵌入预览">
+        <iframe id="demo-frame" class="demo-frame" title="F11 办公室嵌入示例" src="about:blank" allow="fullscreen"></iframe>
+      </section>
+      <aside class="demo-panel">
+        <section class="demo-card">
+          <h2>命令</h2>
+          <p id="demo-status" class="demo-status">等待 iframe 的 f11:ready…</p>
+          <label>访客姓名
+            <input id="demo-name" value="演示访客" maxlength="12" autocomplete="off">
+          </label>
+          <div class="demo-row">
+            <button id="demo-set-name" type="button">setName</button>
+            <button id="demo-get-state" type="button">getState</button>
+          </div>
+          <label>场景
+            <select id="demo-scene">
+              <option value="office">office（办公室）</option>
+              <option value="office-2f">office-2f（2F）</option>
+              <option value="rooftop">rooftop（天台）</option>
+              <option value="showroom">showroom（展厅）</option>
+            </select>
+          </label>
+          <div class="demo-row">
+            <button id="demo-switch-scene" type="button">switchScene</button>
+            <button id="demo-teleport" type="button">teleport</button>
+          </div>
+          <div class="demo-row">
+            <label style="flex:1">主题色 <input id="demo-accent" type="color" value="#168673"></label>
+            <button id="demo-set-theme" type="button">setTheme</button>
+          </div>
+          <div class="demo-row">
+            <button id="demo-interact" type="button">模拟互动（DEV）</button>
+            <button id="demo-resize" type="button">切换尺寸</button>
+            <button id="demo-destroy" type="button">destroy</button>
+          </div>
+        </section>
+        <section class="demo-card">
+          <h2>f11:ready</h2>
+          <pre id="demo-ready" class="demo-ready">等待 f11:ready…</pre>
+        </section>
+        <section class="demo-card">
+          <h2>事件 / 响应</h2>
+          <ol id="demo-log" class="demo-log" reversed></ol>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <script>
+    // 宿主示例：只用浏览器原生 API，复制这段到任意页面即可。
+    // 同源时 targetOrigin 用 location.origin；跨域时换成 iframe 页面的 origin。
+    (function () {
+      var framed = window.parent !== window.self;
+      var params = new URLSearchParams(window.location.search);
+      var mount = document.getElementById('f11-embed');
+      var demo = document.getElementById('embed-demo');
+
+      // 作为 iframe 打开（或显式 ?embed=1）时只显示 3D 容器，不启动示例宿主。
+      if (framed || params.has('embed')) {
+        if (demo) demo.remove();
+        mount.hidden = false;
+        return;
+      }
+
+      // 顶层打开：移除 3D 容器，展示宿主示例；iframe 通过 embed=1 防止递归。
+      mount.remove();
+      demo.hidden = false;
+
+      var frame = document.getElementById('demo-frame');
+      var readyBox = document.getElementById('demo-ready');
+      var logBox = document.getElementById('demo-log');
+      var status = document.getElementById('demo-status');
+      var accent = document.getElementById('demo-accent');
+      var nameInput = document.getElementById('demo-name');
+      var sceneSelect = document.getElementById('demo-scene');
+      var commandSeq = 0;
+      var initialized = false;
+      var destroyed = false;
+      var state = {
+        ready: null,
+        readyCount: 0,
+        log: [],
+        responses: Object.create(null),
+        commands: Object.create(null),
+      };
+
+      var inner = new URL(window.location.href);
+      inner.searchParams.set('embed', '1');
+      if (!inner.searchParams.has('space')) inner.searchParams.set('space', 'f11-office');
+      if (!inner.searchParams.has('scene')) inner.searchParams.set('scene', 'office');
+      var targetOrigin = inner.origin;
+
+      function log(entry) {
+        state.log.push(entry);
+        if (state.log.length > 200) state.log.shift();
+        var item = document.createElement('li');
+        var title = document.createElement('strong');
+        title.textContent = entry.title;
+        var detail = document.createElement('div');
+        detail.className = 'muted';
+        detail.textContent = entry.detail || '';
+        item.append(title, detail);
+        logBox.prepend(item);
+        while (logBox.children.length > 200) logBox.lastElementChild.remove();
+      }
+
+      function post(message) {
+        if (!frame.contentWindow) return;
+        frame.contentWindow.postMessage(message, targetOrigin);
+      }
+
+      function command(method, args) {
+        var id = 'demo-' + (++commandSeq);
+        state.commands[id] = method;
+        post({ type: 'f11:command', protocol: 1, id: id, method: method, args: args });
+        return id;
+      }
+
+      function stringify(value, max) {
+        try {
+          var text = JSON.stringify(value);
+          if (!text) return String(value);
+          return text.length > max ? text.slice(0, max) + '…' : text;
+        } catch (error) {
+          return String(value);
+        }
+      }
+
+      function setButtonsDisabled(value) {
+        var buttons = demo.querySelectorAll('button');
+        for (var index = 0; index < buttons.length; index++) buttons[index].disabled = value;
+      }
+
+      window.addEventListener('message', function (event) {
+        // 宿主侧也必须校验来源：只收这个 iframe、这个 origin 的消息。
+        if (event.source !== frame.contentWindow) return;
+        if (event.origin !== targetOrigin) return;
+        var message = event.data;
+        if (!message || typeof message !== 'object') return;
+
+        if (message.type === 'f11:ready') {
+          state.ready = message;
+          state.readyCount += 1;
+          status.textContent = '已连接 · protocol ' + message.protocol
+            + ' · ' + String(message.scene && message.scene.id || '?');
+          readyBox.textContent = JSON.stringify({
+            protocol: message.protocol,
+            version: message.version,
+            buildVersion: message.buildVersion,
+            configHash: message.configHash,
+            schemaVersion: message.schemaVersion,
+            space: message.space,
+            scene: message.scene,
+            scenes: message.scenes,
+            capabilities: message.capabilities,
+          }, null, 2);
+          log({ kind: 'ready', title: 'f11:ready', detail: 'version=' + message.version + ' configHash=' + message.configHash });
+
+          if (!initialized) {
+            initialized = true;
+            var init = {
+              type: 'f11:init',
+              protocol: 1,
+              name: '演示访客',
+              theme: { palette: { accent: accent.value } },
+            };
+            var scene = message.scene || {};
+            if (!scene.requested || scene.requested === scene.id) init.scene = scene.id;
+            post(init);
+            command('getState');
+          }
+          return;
+        }
+
+        if (message.type === 'f11:event') {
+          log({
+            kind: 'event',
+            event: message.event,
+            payload: message.payload,
+            title: 'f11:event · ' + message.event,
+            detail: stringify(message.payload, 220),
+          });
+          return;
+        }
+
+        if (message.type === 'f11:response') {
+          state.responses[message.id] = message;
+          var detail = message.ok
+            ? 'ok · ' + stringify(message.result, 220)
+            : 'error · ' + stringify(message.error, 220);
+          log({
+            kind: 'response',
+            id: message.id,
+            ok: message.ok,
+            result: message.result,
+            error: message.error,
+            title: 'f11:response · ' + message.id,
+            detail: detail,
+          });
+          if (state.commands[message.id] === 'destroy') {
+            destroyed = true;
+            status.textContent = '已销毁（不会再收到事件）';
+            setButtonsDisabled(true);
+          }
+        }
+      });
+
+      document.getElementById('demo-set-name').addEventListener('click', function () {
+        command('setName', { name: nameInput.value });
+      });
+      document.getElementById('demo-switch-scene').addEventListener('click', function () {
+        command('switchScene', { sceneId: sceneSelect.value });
+      });
+      document.getElementById('demo-set-theme').addEventListener('click', function () {
+        command('setTheme', { palette: { accent: accent.value }, brand: { name: '嵌入示例' } });
+      });
+      document.getElementById('demo-get-state').addEventListener('click', function () {
+        command('getState');
+      });
+      document.getElementById('demo-teleport').addEventListener('click', function () {
+        command('teleport', { sceneId: 'office', x: 7.9, z: 3.4 });
+      });
+      document.getElementById('demo-interact').addEventListener('click', function () {
+        try {
+          var debug = frame.contentWindow.__f11Debug;
+          if (debug && typeof debug.interact === 'function') {
+            debug.interact('lights');
+            log({ title: '宿主触发 __f11Debug.interact("lights")', detail: '仅 DEV 构建可用' });
+          } else {
+            log({ title: '模拟互动不可用', detail: '生产构建不暴露 __f11Debug；请直接点击 3D 物件。' });
+          }
+        } catch (error) {
+          log({ title: '模拟互动失败', detail: String(error && error.message || error) });
+        }
+      });
+      document.getElementById('demo-resize').addEventListener('click', function () {
+        var wide = frame.style.height === '360px';
+        frame.style.height = wide ? '' : '360px';
+        frame.style.width = wide ? '' : '70%';
+        log({ title: '宿主调整 iframe 尺寸', detail: wide ? '恢复容器宽度' : '宽度 70% / 高度 360px' });
+      });
+      document.getElementById('demo-destroy').addEventListener('click', function () {
+        if (destroyed) return;
+        command('destroy');
+      });
+
+      // 供无头脚本 / 调试使用：只在 ?test=1 时暴露。
+      if (params.has('test')) {
+        window.__embedDemo = {
+          get ready() { return state.ready; },
+          get readyCount() { return state.readyCount; },
+          get log() { return state.log.slice(); },
+          get responses() { return state.responses; },
+          get commands() { return state.commands; },
+          get destroyed() { return destroyed; },
+          frame: frame,
+          targetOrigin: targetOrigin,
+          send: post,
+          command: command,
+          resize: function (width, height) {
+            frame.style.width = width + 'px';
+            frame.style.height = height + 'px';
+          },
+        };
+      }
+
+      // 监听器先挂再设 src，避免同源缓存命中时 ready 早于监听器。
+      frame.src = inner.href;
+    })();
+  </script>
+  <script type="module" src="/src/sdk/embed.js"></script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-# f11-office SDK（S2a / S2b）
+# f11-office SDK（S2a / S2b / S2c）
 
 把「页面加载即启动」的 `main.js` 拆成可嵌入的核心：宿主创建、监听、销毁，
 并通过宿主命令控制空间（改名 / 切场景 / 传送）。
@@ -126,6 +126,7 @@ npm run test:leak          # 场景切换 5 次资源稳定（需本机 Chrome�
 npm run test:sdk           # 同页 createSpace → destroy 10 次 + 事件/幂等检查
 npm run test:sdk-events    # 联机 ready/join/peers/interact/sceneChange/status
 npm run test:sdk-commands  # S2b：改名延迟 / 非法名 / 默认拒绝传送 / ALLOW_TELEPORT=1 / ack 唯一
+npm run test:embed         # S2c：宿主 ready/事件/命令/幂等/resize/destroy + 跨域白名单（需本机 Chrome）
 ```
 
 ## 配置与代码边界（S1b）
@@ -207,6 +208,146 @@ accent 材质登记在模块级集合里（office.js / furniture.js 在模块加
 与 DOM 覆盖层也按 id 查找，多实例会互相覆盖。需要同页多实例时应改成按实例
 登记并在 `destroy` 注销，属于后续切片。
 
+## iframe 嵌入（S2c）
+
+宿主不需要构建工具：把 `embed.html` 放进 `<iframe>`，用原生 `postMessage` 收发即可。
+直接打开 Pages 上的 `projects/f11-office/embed.html` 会看到同源宿主示例（ready 信息、
+事件日志、命令按钮、尺寸切换）；示例里的宿主脚本就是最小接入代码，可原样复制。
+
+### 最小接入（同源）
+
+```html
+<iframe id="f11"
+        src="/vibe-coding-repo/projects/f11-office/embed.html?space=f11-office&scene=office"
+        style="width:100%;aspect-ratio:16/9;border:0"
+        title="F11 办公室"></iframe>
+<script>
+  const frame = document.getElementById('f11');
+  const target = location.origin; // 跨域时改成 iframe 页面的 origin
+  window.addEventListener('message', event => {
+    // 宿主侧同样要校验来源，不要只信 event.data。
+    if (event.source !== frame.contentWindow || event.origin !== target) return;
+    const message = event.data;
+    if (!message || typeof message !== 'object') return;
+    if (message.type === 'f11:ready') {
+      console.log('ready', message.version, message.configHash);
+      frame.contentWindow.postMessage({
+        type: 'f11:init',
+        protocol: 1,
+        name: '访客',
+        scene: 'office',
+        theme: { palette: { accent: '#168673' } },
+      }, target);
+    }
+    if (message.type === 'f11:event') console.log(message.event, message.payload);
+    if (message.type === 'f11:response') {
+      console.log(message.id, message.ok, message.result, message.error);
+    }
+  });
+
+  let seq = 0;
+  function command(method, args) {
+    const id = ++seq; // 重试时复用同一个 id，iframe 不会重复执行副作用
+    frame.contentWindow.postMessage(
+      { type: 'f11:command', protocol: 1, id, method, args }, target);
+  }
+</script>
+```
+
+### 同源 / 跨域
+
+| 场景 | 需要做什么 |
+| --- | --- |
+| 同源（Pages 上相对路径） | 不需要额外配置；same-origin 始终在白名单里。 |
+| 跨域 | iframe URL 加 `&origin=https://host.example`（多个用逗号分隔）。宿主发消息时 `targetOrigin` 用 iframe 页面的 origin。 |
+| 沙箱 iframe | 必须带 `allow-scripts allow-same-origin`；不透明 origin（`null`）不在白名单模型内。 |
+
+> **安全边界**：URL 上的 `origin` 只决定「这个实例愿意和哪些父窗口通信」，不是
+> 防嵌入授权。任何站点都可以加载公开的 `embed.html` 并声明自己的 origin。要限制
+> 谁能嵌入，部署方需在加载 `embed.js` 之前设置权威白名单
+> `window.F11_EMBED_ALLOWED_ORIGINS = ['https://host.example']`（设置后 URL 参数
+> 只能被忽略、不能扩大），并在静态服务器上配置 CSP `frame-ancestors`。
+
+iframe 在处理任何消息前依次检查：`event.source === window.parent`、`event.origin`
+在白名单内、消息是对象且 `type` 属于 `f11:init` / `f11:command`。第一条合法消息会
+锁定唯一父 origin；之后来自其他白名单 origin 的消息也会被忽略。畸形消息不会抛错：
+无法关联 id 的静默丢弃，有 id 的结构错误回 `bad-args` / `unknown-method`。
+
+### 消息表
+
+| 方向 | type | 字段 |
+| --- | --- | --- |
+| 父 → iframe | `f11:init` | `protocol?`、`theme?`、`name?`、`scene?`、`configUrl?`、可选 `buildVersion?` / `configHash?` 回显 |
+| 父 → iframe | `f11:command` | `protocol?`、`id`（字符串或有限数字，必填）、`method`、`args` |
+| iframe → 父 | `f11:ready` | `protocol`、`version`（= `buildVersion`）、`buildVersion`、`configHash`、`schemaVersion`、`space`、`scene`、`scenes`、`capabilities`、`configUrl:false`、`state`、`theme` |
+| iframe → 父 | `f11:event` | `protocol`、`event`、`payload` |
+| iframe → 父 | `f11:response` | `protocol`、`id`、`ok`、`result?` 或 `error:{ code, message }` |
+
+- `f11:ready` 在挂载后发送一次；`state` 是当时的 `getState()` 快照，`scene` 同时带
+  `requested`（URL 请求值）与 `supported`。
+- 父窗口应在收到 ready 后再发 init / 命令。锁定父 origin 之前，iframe 最多缓存
+  64 条事件，收到合法消息后按顺序补发。
+- **版本握手**：ready 广播 `version` / `configHash`；init 可选回显 `protocol`、
+  `buildVersion`、`configHash`。不一致时 iframe 不应用 init，并回
+  `protocol-mismatch` / `version-mismatch` / `config-mismatch` 错误事件。
+- init 的 `configUrl` 当前只做 URL 校验并回 `warning: config-url-unsupported`：
+  场景仍来自编译期登记，外部配置注入是后续切片。
+
+### 命令表
+
+| method | args | result | 主要错误码 |
+| --- | --- | --- | --- |
+| `setName` | `{ name: string }`（也接受字符串） | 清洗后的名字 | `invalid-name`、`busy`、`disconnected` |
+| `switchScene` | `{ sceneId: string }`（也接受字符串） | `{ sceneId, label }` | `bad-scene`、`same-scene`、`busy`、`too-frequent`、`scene-unwalkable`、`unknown-scene` |
+| `setTheme` | 主题 patch 对象 | 更新后的完整 theme | `bad-theme` |
+| `teleport` | `{ sceneId?, x, z }` | `{ sceneId, x, z }` | `not-authorized`（联机默认）、`not-walkable`、`bad-scene`、`busy` |
+| `getState` | — | `getState()` + `theme` + `space` + `scenes` | `destroyed` |
+| `destroy` | — | `{ destroyed: true }` | — |
+
+- 每条命令必须有 `id`；相同 id 的重试会回放第一次响应，副作用只执行一次。响应按
+  `id` 关联，可以并发发送、乱序返回。
+- 参数结构错误在进入 SDK 前拦截：缺 id / 非法 id 静默忽略（无法安全关联响应），
+  未知 method → `unknown-method`，参数形状错误 → `bad-args`。其余错误码沿用 S2b
+  的 SDK 契约，`error.message` 可直接展示。
+- `teleport` 的授权仍在服务端：联机默认 `not-authorized`，只有服务端以
+  `ALLOW_TELEPORT=1` 启动才可能成功；iframe 内没有可伪造的本地开关。
+
+### 事件表
+
+| event | 负载 |
+| --- | --- |
+| `join` | 自己加入房间（SDK `join` 负载） |
+| `peers` | 同场景在线列表变化（SDK `peers` 负载） |
+| `interact` | 一次互动生效（SDK `interact` 负载；联机等服务器回显） |
+| `sceneChange` | 场景切换完成（SDK `sceneChange` 负载） |
+| `status` | 联机状态文案变化（SDK `status` 负载） |
+| `error` | `{ code, message, reason? }`；内部 `cause` 已剥离 |
+| `resize` | `{ width, height, dpr }`，容器尺寸变化 |
+| `init` | `{ applied: ['theme','name','scene'], configUrl: boolean }` |
+| `warning` | `{ code, message }`，例如 `config-url-unsupported`、URL `unknown-space` / `bad-scene` |
+
+`destroy` 命令执行后不再派发事件；消息监听、ResizeObserver、SDK 订阅全部移除。
+宿主直接移除 iframe 时，`pagehide` 也会触发同样的清理。
+
+### URL 参数
+
+| 参数 | 说明 |
+| --- | --- |
+| `space` | 空间 id，默认 `f11-office`（`office` 是别名）。其他值回退默认并回 `unknown-space` warning。 |
+| `scene` | 初始场景，默认 `office`；可选 `office` / `office-2f` / `rooftop` / `showroom`。非法值回退并回 `bad-scene` warning。 |
+| `origin` / `allowedOrigins` | 逗号分隔的父页面 origin 白名单；同源始终允许。 |
+| `embed=1` | 顶层直接打开时也挂载 3D（不走内联示例宿主）。 |
+
+### 尺寸与联机地址
+
+- `#f11-embed` 是 `inset:0` 的容器；`ResizeObserver` 同时驱动 SDK 渲染尺寸并向
+  父级发 `resize`。宿主调整 iframe 宽高后 canvas 会跟随。
+- embed.html 与 index.html 一样只认 `window.F11_OFFICE_SERVER`（默认同源），
+  **不读取 URL 的 `server` 参数**。自托管时若要指向独立 Colyseus，请在 embed.html
+  的 module 之前注入这个全局（与 index.html 的部署方式一致）。
+- DEV 构建暴露 `window.__f11Embed.debug()`，可观察
+  `destroyed / sdkListeners / pending / outbox / resizeObserving`，用于验证销毁无残留。
+
 ## 场景来源
 
 运行时场景不是自动扫描目录，而是编译期登记：
@@ -221,6 +362,6 @@ accent 材质登记在模块级集合里（office.js / furniture.js 在模块加
 
 ## 本切片不做
 
-- iframe / postMessage（S2c）。
-- iframe / postMessage（S2c）。`setName` / `switchScene` / `teleport` 已由 S2b
-  提供，`setTheme` / `getTheme` 由本 PR 提供。
+- 通过 `options.config` / `f11:init.configUrl` 注入任意场景配置。当前 `configUrl`
+  只做 URL 校验并回 warning；运行时场景仍来自编译期登记。
+- 同一页面多个 `createSpace` 实例（主题材质与 DOM id 仍是单实例设计）。
