@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f4efe6">
+  <meta name="description" content="F11 设计周展厅：iframe 嵌入的 3D 展厅、实时事件日志、setTheme 一键换主题与可复制的接入代码。">
+  <title>F11 展厅 · 客户演示与接入</title>
+  <style>[hidden]{display:none!important}:root{--ink:#2c2620;--muted:#7b6a5b;--paper:#f4efe6;--surface:#fffaf0;--accent:#b4552f;--accent-soft:#f2ded2;--line:#e2d3c0;--line-strong:#cbb79f;--ok:#1f7a58;--blue:#2f5fa8;--radius:18px;--shadow:0 24px 70px #4a301a1f;color:var(--ink);background:var(--paper);--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light;font-family:PingFang SC,Hiragino Sans GB,Microsoft YaHei,system-ui,-apple-system,sans-serif}*{box-sizing:border-box}html{scroll-behavior:smooth}body{background:radial-gradient(900px 480px at 12% -8%,#fffdf6 0%,#fffdf600 62%),radial-gradient(760px 520px at 92% 4%,#f6e7d8 0%,#f6e7d800 58%),linear-gradient(160deg,#f7f1e7 0%,#f1e9dc 52%,#ece1d1 100%);min-height:100dvh;margin:0}.page{width:min(1320px,100%);margin:0 auto;padding:28px clamp(14px,3vw,40px) 40px}a{color:inherit}.hero{gap:18px;padding:8px 0 22px;display:grid}.eyebrow{letter-spacing:.22em;color:var(--accent);margin:0;font-size:12px;font-weight:700}h1{letter-spacing:-.03em;margin:8px 0 10px;font-size:clamp(28px,4.4vw,52px);line-height:1.08}.lede{color:#5b4c3e;max-width:780px;margin:0;font-size:clamp(15px,1.7vw,18px);line-height:1.75}.hero-actions{flex-wrap:wrap;gap:10px;margin-top:18px;display:flex}.btn,button{font:inherit;cursor:pointer;border:1px solid var(--line-strong);color:var(--ink);background:#fffdf8;border-radius:10px;justify-content:center;align-items:center;gap:6px;min-height:40px;padding:9px 14px;text-decoration:none;transition:background .15s,border-color .15s,transform .1s;display:inline-flex}.btn:hover,button:hover:not(:disabled){border-color:var(--accent);background:#fff7e9}.btn:active,button:active:not(:disabled){transform:translateY(1px)}button:disabled{opacity:.45;cursor:not-allowed}.btn.primary,button.primary{background:var(--accent);border-color:var(--accent);color:#fffaf3}.btn.primary:hover,button.primary:hover:not(:disabled){background:#9d4526}.btn.ghost{background:#fffaf09e}.facts{color:#6e5c4b;flex-wrap:wrap;gap:8px 18px;margin:20px 0 0;padding:0;font-size:13px;list-style:none;display:flex}.facts li:before{content:"✦";color:var(--accent);margin-right:6px}.layout{grid-template-columns:minmax(0,1.62fr) minmax(320px,.95fr);align-items:start;gap:20px;display:grid}.stage-card{border:1px solid var(--line-strong);border-radius:var(--radius);box-shadow:var(--shadow);background:#e7d9c7;position:sticky;top:18px;overflow:hidden}.stage-head,.stage-foot{background:#fffaf0e6;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;font-size:13px;display:flex}.stage-head{border-bottom:1px solid var(--line)}.stage-foot{border-top:1px solid var(--line);color:var(--muted);flex-wrap:wrap}.stage-head>div:first-child{align-items:center;gap:8px;min-width:0;display:inline-flex}.dot{background:#c9a24a;border-radius:50%;flex:none;width:8px;height:8px;box-shadow:0 0 0 3px #c9a24a22}#demo-status[data-tone=ok]+.stage-meta,#demo-status[data-tone=ok]{color:var(--ok)}#demo-status[data-tone=error]{color:#b3261e}.stage-meta{color:var(--muted);text-align:right;text-overflow:ellipsis;white-space:nowrap;font-size:12px;overflow:hidden}.stage-frame{background:#cdbca6}.stage-frame iframe{background:#e7d9c7;border:0;width:100%;height:min(70vh,720px);display:block}.stage-frame:fullscreen{background:#000}.stage-frame:fullscreen iframe{height:100%}.stage-foot .chip{border:1px solid var(--line);background:#fffdf8;border-radius:999px;align-items:center;gap:5px;padding:4px 9px;display:inline-flex}#demo-online[data-online=true]{color:var(--ok);border-color:#a8d3bd}#demo-online[data-online=false]{color:#8a6a3f}.stage-foot button{min-height:34px;padding:5px 11px;font-size:12px}.hint{color:#6e5c4b;border-top:1px solid var(--line);background:#f9f1e4;margin:0;padding:11px 14px;font-size:12.5px;line-height:1.6}.panel{gap:14px;display:grid}.card{border:1px solid var(--line);background:#fffcf6db;border-radius:16px;padding:15px;box-shadow:0 10px 30px #4a301a0f}.card h2{letter-spacing:.02em;margin:0;font-size:14px}.card-head{justify-content:space-between;align-items:center;gap:10px;margin-bottom:11px;display:flex}.muted{color:var(--muted);font-size:12px;font-weight:400}.live{color:var(--ok);align-items:center;gap:6px;font-size:11px;display:inline-flex}.live-dot{background:var(--ok);border-radius:50%;width:7px;height:7px;animation:1.8s infinite pulse}@keyframes pulse{50%{opacity:.35}}.filters{flex-wrap:wrap;gap:6px;margin-bottom:10px;display:flex}.filters button{border-radius:999px;min-height:30px;padding:3px 9px;font-size:11.5px}.filters button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent);color:#7d341b;font-weight:600}.filter-count{background:#ffffffb0;border-radius:999px;min-width:16px;margin-left:2px;padding:0 4px;font-size:10px;display:inline-block}.log{max-height:300px;margin:0;padding:0;list-style:none;overflow:auto}.log-item{border-top:1px solid #eadfd0;padding:8px 0}.log-item:first-child{border-top:0}.log-head{justify-content:space-between;align-items:center;gap:8px;display:flex}.log-badge{letter-spacing:.04em;color:#6b5845;background:#efe6d8;border-radius:999px;padding:1px 6px;font-size:10px}.log-badge.is-join{color:#166144;background:#dff2e7}.log-badge.is-interact{color:#8f3b1b;background:#fbe3d2}.log-badge.is-sceneChange{color:#275291;background:#dfe9f8}.log-badge.is-status{color:#6b5845;background:#eee7db}.log-badge.is-error{color:#a5281f;background:#f9dcd8}.log-badge.is-ready,.log-badge.is-response{color:#33613c;background:#e4f0e4}.log-badge.is-command,.log-badge.is-theme,.log-badge.is-system{color:#5c4a85;background:#ece7f5}.log-time{color:#9a8875;font-size:10px}.log-title{word-break:break-word;margin:4px 0 0;font-size:12.5px;line-height:1.45}.log-detail{color:#85725e;word-break:break-word;margin:2px 0 0;font-size:11px;line-height:1.45}.empty{color:#9a8875;margin:10px 0 2px;font-size:12px;line-height:1.6}.presets{flex-wrap:wrap;gap:8px;margin-bottom:11px;display:flex}.preset{min-height:36px;padding:6px 11px;font-size:12.5px}.preset[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft)}.swatch{border:1px solid #0000001f;border-radius:50%;width:13px;height:13px}.accent-row,.scene-row{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.accent-row label{color:#6e5c4b;font-size:12.5px}.accent-row input[type=color]{border:1px solid var(--line-strong);background:#fffdf8;border-radius:9px;width:46px;height:36px;padding:3px}.accent-row button,.scene-row button{min-height:36px;padding:6px 12px;font-size:12.5px}.scene-row select{border:1px solid var(--line-strong);min-width:0;min-height:36px;color:inherit;font:inherit;background:#fffdf8;border-radius:9px;flex:150px;padding:6px 9px;font-size:12.5px}.tabs{background:#f0e6d6;border-radius:9px;gap:4px;padding:2px;display:inline-flex}.tabs button{background:0 0;border-color:#0000;border-radius:7px;min-height:28px;padding:2px 10px;font-size:11.5px}.tabs button[aria-pressed=true]{border-color:var(--line);background:#fffdf8;font-weight:600}.code{color:#f4ead8;white-space:pre;tab-size:2;background:#2d2a25;border:1px solid #e3d8c8;border-radius:11px;max-height:260px;margin:0 0 10px;padding:12px;font:11px/1.65 SFMono-Regular,ui-monospace,Menlo,Consolas,monospace;overflow:auto}.copy-row{flex-wrap:wrap;align-items:center;gap:10px;display:flex}.copy-status{color:var(--muted);font-size:12px}.copy-status[data-tone=ok]{color:var(--ok)}.copy-status[data-tone=error]{color:#b3261e}.file-warning{color:#7d2a1b;background:#f9e4de;border:1px solid #e0b4a7;border-radius:12px;margin:18px 0 0;padding:12px 15px;font-size:13px;line-height:1.6}.file-warning code{background:#ffffffa0;border-radius:5px;padding:1px 5px}footer{border-top:1px solid var(--line);color:#7b6a5b;flex-wrap:wrap;gap:10px 18px;margin-top:24px;padding-top:18px;font-size:12.5px;display:flex}footer a{text-underline-offset:3px;text-decoration:underline}@media (width<=980px){.layout{grid-template-columns:minmax(0,1fr)}.stage-card{position:static}.stage-frame iframe{height:58vh;min-height:320px}.log{max-height:240px}}@media (width<=560px){.page{padding:18px 12px 28px}.hero{padding-bottom:14px}.stage-head,.stage-foot{padding:9px 11px}.stage-frame iframe{height:56vh;min-height:300px}.card{border-radius:14px;padding:13px}.filters button{font-size:11px}.hint{font-size:11.5px}.log{max-height:210px}.code{max-height:220px;font-size:10.5px}.hero-actions .btn{flex:auto}}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.live-dot{animation:none}*{transition:none!important}}</style>
+  <script type="module" crossorigin src="/vibe-coding-repo/projects/f11-office/assets/demo-DrbGs5GJ.js"></script>
+  <link rel="modulepreload" crossorigin href="/vibe-coding-repo/projects/f11-office/assets/modulepreload-polyfill-P2Xu9kJm.js">
+</head>
+<body>
+  <div class="page">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">F11 DESIGN WEEK · SHOWROOM</p>
+        <h1>一页看懂：可嵌入的 3D 展厅</h1>
+        <p class="lede">
+          下面就是客户最终会看到的展厅：一个 iframe、一段 <code>postMessage</code>，
+          不侵入你的页面。左侧展厅可以自由漫游、点开展位灯、跟着导览走；右侧实时显示
+          <strong>join / interact / sceneChange / status</strong> 事件，主题和接入代码都能当场复制。
+        </p>
+        <div class="hero-actions">
+          <a class="btn primary" href="#stage">开始体验 ↓</a>
+          <a class="btn ghost" href="host-minimal.html">最小宿主示例 ↗</a>
+          <a class="btn ghost" href="https://github.com/Sky-Blue-AI/vibe-coding-repo/blob/main/projects/f11-office/INTEGRATION.md" target="_blank" rel="noreferrer">接入文档 ↗</a>
+        </div>
+        <ul class="facts">
+          <li>3D 实时渲染</li>
+          <li>iframe 隔离，零宿主依赖</li>
+          <li>postMessage 事件</li>
+          <li>移动端可用</li>
+        </ul>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="stage-card" id="stage" aria-label="展厅预览">
+        <div class="stage-head">
+          <div><span class="dot"></span><span id="demo-status" role="status" aria-live="polite">正在加载展厅…</span></div>
+          <div id="demo-meta" class="stage-meta"></div>
+        </div>
+        <div class="stage-frame" id="demo-stage">
+          <iframe id="demo-frame" title="F11 展厅 3D 演示" src="about:blank" allow="fullscreen"></iframe>
+        </div>
+        <div class="stage-foot">
+          <span class="chip" id="demo-scene-label">展厅</span>
+          <span class="chip" id="demo-online" data-online="false">连接中</span>
+          <span class="chip" id="demo-theme-label">展厅原木</span>
+          <span style="flex:1"></span>
+          <button id="demo-fullscreen" type="button">全屏</button>
+          <button id="demo-reload" type="button">重新加载</button>
+        </div>
+        <p class="hint">
+          操作提示：走进 A / B / C / D 展位，点击展位灯带即可触发 <code>interact</code>；
+          左下角「上一站 / 下一站」会沿着展厅导览移动。
+        </p>
+      </section>
+
+      <aside class="panel">
+        <section class="card" aria-label="事件日志">
+          <div class="card-head">
+            <h2>事件日志</h2>
+            <span class="live"><span class="live-dot"></span>实时</span>
+          </div>
+          <div id="demo-filters" class="filters" role="group" aria-label="按事件筛选">
+            <button type="button" data-filter="all" aria-pressed="true">全部 <span class="filter-count">0</span></button>
+            <button type="button" data-filter="join" aria-pressed="false">join <span class="filter-count">0</span></button>
+            <button type="button" data-filter="interact" aria-pressed="false">interact <span class="filter-count">0</span></button>
+            <button type="button" data-filter="sceneChange" aria-pressed="false">sceneChange <span class="filter-count">0</span></button>
+            <button type="button" data-filter="status" aria-pressed="false">status <span class="filter-count">0</span></button>
+          </div>
+          <ol id="demo-log" class="log" aria-live="polite" aria-label="事件列表"></ol>
+          <p id="demo-log-empty" class="empty">还没有事件。切换主题、场景，或点击展位灯试试。</p>
+        </section>
+
+        <section class="card" aria-label="主题切换">
+          <div class="card-head">
+            <h2>一键换主题 <span class="muted">setTheme</span></h2>
+          </div>
+          <div id="demo-presets" class="presets"></div>
+          <div class="accent-row">
+            <label for="demo-accent">自定义主色</label>
+            <input id="demo-accent" type="color" value="#b4552f" data-needs-ready aria-label="自定义强调色">
+            <button id="demo-accent-apply" type="button" data-needs-ready>应用</button>
+          </div>
+        </section>
+
+        <section class="card" aria-label="场景切换">
+          <div class="card-head">
+            <h2>切换场景 <span class="muted">switchScene</span></h2>
+          </div>
+          <div class="scene-row">
+            <select id="demo-scene" data-needs-ready aria-label="选择场景">
+              <option value="showroom">showroom · 展厅</option>
+              <option value="office">office · 办公室</option>
+              <option value="office-2f">office-2f · 2F</option>
+              <option value="rooftop">rooftop · 天台</option>
+            </select>
+            <button id="demo-scene-apply" type="button" data-needs-ready>切换</button>
+            <button id="demo-back-showroom" type="button" data-needs-ready>回展厅</button>
+          </div>
+        </section>
+
+        <section class="card code-card" aria-label="接入代码">
+          <div class="card-head">
+            <h2>复制接入代码</h2>
+            <div class="tabs" role="group" aria-label="同源或跨域">
+              <button type="button" data-tab="same" aria-pressed="true">同源</button>
+              <button type="button" data-tab="cross" aria-pressed="false">跨域</button>
+            </div>
+          </div>
+          <pre id="demo-code" class="code" tabindex="0" aria-label="可复制的接入代码"></pre>
+          <div class="copy-row">
+            <button id="demo-copy" type="button" class="primary">复制接入代码</button>
+            <span id="demo-copy-status" class="copy-status" role="status"></span>
+          </div>
+        </section>
+      </aside>
+    </main>
+
+    <p id="demo-file-warning" class="file-warning" hidden>
+      当前是通过 <code>file://</code> 打开的：浏览器会给页面一个不透明 origin（<code>null</code>），
+      iframe 的 postMessage 白名单不接受它。请运行 <code>cd projects/f11-office && npm run dev</code>，
+      或把整个站点放到任意 http(s) 静态服务器后再打开。
+    </p>
+
+    <footer>
+      <span>F11 设计周 · 展厅</span>
+      <a href="index.html">进入完整办公室 ↗</a>
+      <a href="host-minimal.html">最小宿主示例 ↗</a>
+      <a href="https://github.com/Sky-Blue-AI/vibe-coding-repo/blob/main/projects/f11-office/INTEGRATION.md" target="_blank" rel="noreferrer">接入文档（INTEGRATION.md）↗</a>
+      <a href="https://github.com/Sky-Blue-AI/vibe-coding-repo/blob/main/projects/f11-office/SDK.md" target="_blank" rel="noreferrer">SDK 参考 ↗</a>
+    </footer>
+  </div>
+</body>
+</html>

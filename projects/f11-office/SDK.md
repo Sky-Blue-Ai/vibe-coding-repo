@@ -121,12 +121,13 @@ DEV 构建只暴露一个 `window.__f11Debug` 对象（场景 / 灯光 / 测试�
 ## 验证
 
 ```sh
-npm test                   # 纯逻辑测试（含配置 golden、版本闸门、网络清理）
+npm test                   # 140 项纯逻辑测试（配置 golden、版本闸门、网络清理、演示页片段/事件摘要）
 npm run test:leak          # 场景切换 5 次资源稳定（需本机 Chrome）
 npm run test:sdk           # 同页 createSpace → destroy 10 次 + 事件/幂等检查
 npm run test:sdk-events    # 联机 ready/join/peers/interact/sceneChange/status
 npm run test:sdk-commands  # S2b：改名延迟 / 非法名 / 默认拒绝传送 / ALLOW_TELEPORT=1 / ack 唯一
-npm run test:embed         # S2c：宿主 ready/事件/命令/幂等/resize/destroy + 跨域白名单（需本机 Chrome）
+npm run test:embed         # S2c + S5：宿主 ready/事件/命令/幂等/resize/destroy、跨域白名单、
+                           #       build:site 产物、demo 页事件日志/换主题/移动端（需本机 Chrome）
 ```
 
 ## 配置与代码边界（S1b）
@@ -213,6 +214,10 @@ accent 材质登记在模块级集合里（office.js / furniture.js 在模块加
 宿主不需要构建工具：把 `embed.html` 放进 `<iframe>`，用原生 `postMessage` 收发即可。
 直接打开 Pages 上的 `projects/f11-office/embed.html` 会看到同源宿主示例（ready 信息、
 事件日志、命令按钮、尺寸切换）；示例里的宿主脚本就是最小接入代码，可原样复制。
+
+> 面向客户的完整接入路径（15 分钟、演示页、最小宿主、配置字段、部署与 FAQ）
+> 见 [`INTEGRATION.md`](INTEGRATION.md)。`demo.html` 是展厅演示页，
+> `host-minimal.html` 是约 10 行 JS 的最小宿主。
 
 ### 最小接入（同源）
 

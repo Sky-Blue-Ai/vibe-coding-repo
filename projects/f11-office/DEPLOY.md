@@ -103,7 +103,7 @@ curl -s http://localhost:3000/health
   "schemaVersion": 1,
   "configHash": "10904ea7188f5eed",
   "buildVersion": "1.0.0",
-  "scenes": ["office", "office-2f", "rooftop"],
+  "scenes": ["office", "office-2f", "rooftop", "showroom"],
   "allowTeleport": false
 }
 ```
