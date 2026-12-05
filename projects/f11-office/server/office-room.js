@@ -1,6 +1,6 @@
 import { ErrorCode, Room, ServerError } from '@colyseus/core';
 import { schema, t } from '@colyseus/schema';
-import { isSceneId, scenes, sceneOrder } from '../src/layout.js';
+import { configHash, isSceneId, scenes, sceneOrder } from '../src/layout.js';
 import {
   createInteractRateLimiter, nextInteractState, validateInteract,
 } from '../src/interact.js';
@@ -33,6 +33,9 @@ const SceneState = schema({
 const OfficeState = schema({
   players: t.map(Player),
   sceneStates: t.map(SceneState),
+  // 服务端加载的场景配置哈希。随 join ack（初始 state 快照）下发给客户端；
+  // 客户端与本地 hash 不一致时明确报错，而不是静默用两套坐标。
+  configHash: t.string(),
 });
 
 export class OfficeRoom extends Room {
@@ -49,6 +52,7 @@ export class OfficeRoom extends Room {
   sceneAttemptAt = new Map();
 
   onCreate() {
+    this.state.configHash = configHash;
     // 灯默认打开、投影幕默认升起；房间常驻（autoDispose=false），刷新后仍是同一份状态。
     for (const sceneId of sceneOrder) {
       this.state.sceneStates.set(sceneId, new SceneState(sceneStateDefaults()));
@@ -180,6 +184,15 @@ export class OfficeRoom extends Room {
   }
 
   onJoin(client, options) {
+    // 客户端如果带了配置 hash，必须与服务端一致；旧客户端 / 集成脚本不带时放行，
+    // 由初始 state 快照里的 configHash 让新版客户端自行校验。
+    const clientHash = typeof options?.configHash === 'string' ? options.configHash : '';
+    if (clientHash && clientHash !== configHash) {
+      throw new ServerError(
+        ErrorCode.APPLICATION_ERROR,
+        `config-mismatch:client=${clientHash}:server=${configHash}`,
+      );
+    }
     const number = this.nextNumber++;
     const name = Array.from(cleanVisitorName(options?.name)).slice(0, visitorNameLimit).join('') || '访客 ' + number;
     // join options 接受场景，非法值回落办公室；出生点按场景计算。

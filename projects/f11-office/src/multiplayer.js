@@ -1,5 +1,5 @@
 import { Client } from '@colyseus/sdk';
-import { isSceneId, scenePlayers } from './layout.js';
+import { configHash, isSceneId, scenePlayers } from './layout.js';
 
 // 联机服务地址只认 window.F11_OFFICE_SERVER（部署方在页面加载前设置），否则用同源。
 // 不读取 URL 参数：?server= 会把访客昵称 POST 到任意地址，是可被分享链接利用的攻击面。
@@ -64,6 +64,8 @@ export function connectOffice(name, {
   let sceneAckPending = null;
   let room = null, online = false, lastPose = null, lastSent = -Infinity;
   let attempts = 0, retryTimer = null, connecting = false, stopped = false;
+  // 配置 hash 不一致不可通过重试自愈：只提示一次并停止联机（单机仍可玩）。
+  let configMismatch = false;
   // 每个场景单独记录已下发的互动状态，避免 15Hz 的 pose 同步反复触发界面。
   const lastInteractState = new Map();
 
@@ -94,7 +96,9 @@ export function connectOffice(name, {
     if (attempts === 0) onStatus(server.notice || '连接多人房间…');
     try {
       // 新 session 仍带当前本地场景；服务端据此决定出生点。断线重连不扩展身份保持。
-      const joined = await client.join('office', { name, sceneId: activeScene });
+      const joined = await client.join('office', {
+        name, sceneId: activeScene, configHash,
+      });
       connecting = false;
       if (stopped) {
         try { await joined.leave(); } catch { /* 已经断开 */ }
@@ -105,6 +109,23 @@ export function connectOffice(name, {
       room = joined;
 
       function sync(state) {
+        // join ack（初始 state 快照）携带服务端配置 hash；与本地不同说明
+        // 静态前端与房间服务不是同一份 config/scenes，必须明确报错。
+        const serverHash = typeof state?.configHash === 'string' ? state.configHash : '';
+        if (serverHash && serverHash !== configHash) {
+          if (!configMismatch) {
+            configMismatch = true;
+            stopped = true;
+            online = false;
+            if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+            console.error('multiplayer: 客户端与服务端场景配置 hash 不一致', {
+              client: configHash, server: serverHash,
+            });
+            onStatus(`配置版本不一致 · 客户端 ${configHash} / 服务端 ${serverHash}，请刷新页面`);
+            joined.leave().catch(() => { /* 已经断开 */ });
+          }
+          return;
+        }
         const me = state?.players?.get(joined.sessionId);
         if (!me || room !== joined) return;
         // 服务端把玩家放到了别的场景（例如非法 join 回落办公室）：采纳并重建。
@@ -215,6 +236,16 @@ export function connectOffice(name, {
       sync(joined.state);
     } catch (error) {
       connecting = false;
+      // 服务端在 onJoin 拒绝不一致的 hash；这是部署版本错误，重试没有意义。
+      const detail = String(error?.message ?? error);
+      if (detail.includes('config-mismatch')) {
+        configMismatch = true;
+        stopped = true;
+        online = false;
+        onStatus('配置版本不一致 · 客户端与服务端场景配置不同，请刷新页面');
+        console.error('multiplayer: 客户端与服务端场景配置 hash 不一致', error);
+        return;
+      }
       console.warn('multiplayer: 加入房间失败', error);
       handleFailure('单人模式');
     }
