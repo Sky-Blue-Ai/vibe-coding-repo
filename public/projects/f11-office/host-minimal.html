@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>F11 展厅 · 最小宿主示例</title>
+  <style>body{color:#2c2620;background:#f4efe6;margin:0;padding:16px;font-family:PingFang SC,Microsoft YaHei,system-ui,sans-serif}p{margin:0 0 12px;font-size:14px}#status{color:#1f7a58}</style>
+</head>
+<body>
+  <p id="status">加载中…</p>
+  <p style="color:#7b6a5b;font-size:12px">请通过 http(s) 打开（<code>npm run dev</code> 或 Pages）；<code>file://</code> 的 null origin 不支持 iframe 嵌入。</p>
+  <div id="f11-mount"></div>
+
+  <!-- 约 10 行 JS：创建 iframe → 校验来源 → ready 后 init → 打印事件。
+       复制 sources 里的片段到任意同源页面即可；跨域用 demo.html「跨域」页签。 -->
+  <script>
+    const url = new URL('embed.html?embed=1&space=f11-office&scene=showroom', location.href);
+    const frame = document.createElement('iframe');
+    frame.title = 'F11 展厅';
+    frame.style.cssText = 'width:100%;height:80vh;border:0;border-radius:16px';
+    document.getElementById('f11-mount').appendChild(frame);
+    window.addEventListener('message', event => {
+      if (event.source !== frame.contentWindow || event.origin !== url.origin) return;
+      const message = event.data || {};
+      if (message.type === 'f11:ready') {
+        frame.contentWindow.postMessage({ type: 'f11:init', protocol: 1, name: '最小宿主' }, url.origin);
+        document.getElementById('status').textContent = '已连接 · ' + (message.scene?.label || '展厅');
+      }
+      if (message.type === 'f11:event') console.log('[f11]', message.event, message.payload);
+    });
+    frame.src = url.href;
+  </script>
+</body>
+</html>

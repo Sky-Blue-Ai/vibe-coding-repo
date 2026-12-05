@@ -644,15 +644,22 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     });
     if (intent === 'busy' || intent === 'none') {
       // SDK 命令需要明确失败；UI 按钮保持原来的静默行为。
-      deferred?.reject(commandError(intent === 'busy' ? 'busy' : 'same-scene',
-        intent === 'busy' ? '场景切换正在进行中' : '已经在该场景'));
+      // 同样走 settleSwitch 清理 switchDeferred，避免失败的命令把实例卡在 busy。
+      if (deferred) {
+        settleSwitch(false, commandError(intent === 'busy' ? 'busy' : 'same-scene',
+          intent === 'busy' ? '场景切换正在进行中' : '已经在该场景'));
+      }
       return;
     }
     if (intent === 'local') {
       // 单机模式：保持原有的本地切换，不经过服务端。
       // sceneChange 在 loadScene 完成（出生点 / 座位已就位）后同步派发。
       emitSceneChange(loadScene(target));
-      deferred?.resolve({ sceneId, label: sceneDef?.label ?? sceneId });
+      const result = { sceneId, label: sceneDef?.label ?? sceneId };
+      // 命令路径必须走 settleSwitch：它同时清空 switchDeferred，否则
+      // embed.html 用 URL scene 参数触发的首次本地切换会留下悬挂 deferral，
+      // 之后宿主再发 switchScene 一律误报 busy。
+      if (deferred) settleSwitch(true, result);
       return;
     }
     sceneSwitching = true;
@@ -677,10 +684,10 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
       pendingSceneSwitch = null;
       if (network?.online) {
         notifyScene('切换场景失败');
-        deferred?.reject(commandError('switch-failed', '切换场景失败'));
+        if (deferred) settleSwitch(false, commandError('switch-failed', '切换场景失败'));
       } else {
         emitSceneChange(loadScene(target));
-        deferred?.resolve({ sceneId, label: sceneDef?.label ?? sceneId });
+        if (deferred) settleSwitch(true, { sceneId, label: sceneDef?.label ?? sceneId });
       }
     }
   }

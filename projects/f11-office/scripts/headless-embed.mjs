@@ -7,6 +7,8 @@
 //   2. 尺寸：宿主调整 iframe 后收到 resize 事件，canvas 跟随容器；
 //   3. 销毁：destroy 命令后 debug 计数归零，后续命令不再有响应；
 //   4. 跨域：非白名单 origin 收不到 ready/响应；带 ?origin= 后 ready/命令正常。
+//   5. build:site 产物 + S5 客户演示页：ready、showroom sceneChange、setTheme、
+//      switchScene、同源/跨域代码片段、390px 移动端单列布局。
 //
 // 用法：
 //   node scripts/headless-embed.mjs
@@ -506,6 +508,64 @@ async function main() {
       `entry.kind === 'event' && entry.event === 'sceneChange' && entry.payload && entry.payload.sceneId === 'rooftop'`,
     ));
     record('build:site 产物可直接打开并完成 setName / switchScene', builtUrl);
+
+    // ── 4. S5 客户演示页 ─────────────────────────────────────
+    const demoUrl = `http://127.0.0.1:${builtPort}/vibe-coding-repo/projects/f11-office/demo.html?test=1`;
+    await navigate(demoUrl);
+    const demoReady = await waitFor(() => evaluate('window.__f11Demo && window.__f11Demo.state.ready || null'));
+    assert.equal(demoReady.type, 'f11:ready');
+    await waitFor(() => evaluate(
+      `window.__f11Demo.state.log.some(entry => entry.event === 'sceneChange' && entry.title.includes('展厅'))`,
+    ));
+    record('客户演示页：ready + 展厅 sceneChange', demoUrl);
+
+    // 主题按钮走 setTheme 命令；日志同时出现 theme 与 response。
+    await evaluate(`document.querySelectorAll('#demo-presets button')[1].click()`);
+    await waitFor(() => evaluate(
+      `window.__f11Demo.state.log.some(entry => entry.event === 'theme' && entry.title.includes('科技蓝'))`,
+    ));
+    await waitFor(() => evaluate(
+      `window.__f11Demo.state.log.some(entry => entry.event === 'response' && entry.title.includes('setTheme') && entry.title.includes('ok'))`,
+    ));
+    assert.equal(await evaluate('window.__f11Demo.state.themeName'), '科技蓝');
+    assert.equal(await evaluate('window.__f11Demo.state.theme.palette.accent'), '#2563eb');
+    record('演示页：setTheme 换主题并写入事件日志');
+
+    // 场景按钮走 switchScene 命令，sceneChange 进入日志。
+    await evaluate(`(() => {
+      const select = document.getElementById('demo-scene');
+      select.value = 'rooftop';
+      document.getElementById('demo-scene-apply').click();
+      return true;
+    })()`);
+    await waitFor(() => evaluate(
+      `window.__f11Demo.state.log.some(entry => entry.event === 'sceneChange' && entry.title.includes('天台'))`,
+    ));
+    record('演示页：switchScene 产生 sceneChange 日志');
+
+    // 复制的接入代码：同源 / 跨域片段都包含 iframe 与 init。
+    const sameCode = await evaluate('window.__f11Demo.code');
+    assert.match(sameCode, /f11-mount/);
+    assert.match(sameCode, /type: 'f11:init'/);
+    await evaluate(`document.querySelector('[data-tab="cross"]').click()`);
+    const crossCode = await evaluate('window.__f11Demo.code');
+    assert.match(crossCode, /searchParams\.set\('origin', location\.origin\)/);
+    record('演示页：同源 / 跨域接入代码可复制');
+
+    // 移动端：390px 视口下布局收成一列，iframe 不溢出。
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 390, height: 844, deviceScaleFactor: 2, mobile: true,
+    });
+    await sleep(250);
+    const mobile = await evaluate(`(() => {
+      const layout = getComputedStyle(document.querySelector('.layout'));
+      const frame = document.getElementById('demo-frame').getBoundingClientRect();
+      return { columns: layout.gridTemplateColumns, width: frame.width, viewport: window.innerWidth };
+    })()`);
+    assert.equal(mobile.columns.split(' ').length, 1, `columns=${mobile.columns}`);
+    assert.ok(mobile.width <= mobile.viewport, `iframe ${mobile.width} > viewport ${mobile.viewport}`);
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
+    record('演示页：390px 移动端单列布局', `${Math.round(mobile.width)}px`);
 
     if (reportPath) {
       await writeFile(reportPath, JSON.stringify({

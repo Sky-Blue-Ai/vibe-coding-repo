@@ -108,6 +108,13 @@
 即可看到同源宿主示例；最小接入片段、消息 / 命令 / 事件表与跨域注意事项见
 [`projects/f11-office/SDK.md`](projects/f11-office/SDK.md) 的「iframe 嵌入（S2c）」。
 
+**客户演示页**：<https://sky-blue-ai.github.io/vibe-coding-repo/projects/f11-office/demo.html>
+把展厅嵌进 iframe，右侧实时显示 `join` / `interact` / `sceneChange` / `status`，
+可一键换主题、复制同源 / 跨域接入代码，窄屏自动单列。约 10 行 JS 的最小宿主见
+<https://sky-blue-ai.github.io/vibe-coding-repo/projects/f11-office/host-minimal.html>。
+从零到嵌入的 15 分钟路径、配置字段、消息协议、部署与 FAQ 见
+[`projects/f11-office/INTEGRATION.md`](projects/f11-office/INTEGRATION.md)。
+
 ### 本地启动（含多人联机）
 
 ```bash
@@ -278,7 +285,7 @@ wire 结构，不需要 bump version；这类改动只需重新构建并部署�
   `interact.lights` / `interact.screen`；别名待脚本迁移完成后删除。
 - wire 结构（Colyseus schema / `interact` 报文形状）变更时，即使配置 JSON 没变也必须
   bump `buildVersion`，否则旧 buildVersion 可能通过版本闸门却读不到新字段。
-> `tour` / `theme` 等字段已经写入 JSON 并通过校验，但当前 UI 尚未消费。
+> `tour.waypoints` 会渲染成展厅左下角的导览条，`space.theme` 会驱动品牌徽标与主色（S3b）。
 
 ### 测试
 

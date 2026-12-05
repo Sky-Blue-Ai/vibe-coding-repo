@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f4efe6">
+  <meta name="description" content="F11 设计周展厅：iframe 嵌入的 3D 展厅、实时事件日志、setTheme 一键换主题与可复制的接入代码。">
+  <title>F11 展厅 · 客户演示与接入</title>
+  <style>
+    [hidden] { display: none !important; }
+    :root {
+      --ink: #2c2620;
+      --muted: #7b6a5b;
+      --paper: #f4efe6;
+      --surface: #fffaf0;
+      --accent: #b4552f;
+      --accent-soft: #f2ded2;
+      --line: #e2d3c0;
+      --line-strong: #cbb79f;
+      --ok: #1f7a58;
+      --blue: #2f5fa8;
+      --radius: 18px;
+      --shadow: 0 24px 70px rgba(74, 48, 26, .12);
+      font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+      color-scheme: light;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      background:
+        radial-gradient(900px 480px at 12% -8%, #fffdf6 0%, rgba(255, 253, 246, 0) 62%),
+        radial-gradient(760px 520px at 92% 4%, #f6e7d8 0%, rgba(246, 231, 216, 0) 58%),
+        linear-gradient(160deg, #f7f1e7 0%, #f1e9dc 52%, #ece1d1 100%);
+    }
+    .page { width: min(1320px, 100%); margin: 0 auto; padding: 28px clamp(14px, 3vw, 40px) 40px; }
+    a { color: inherit; }
+    .hero { display: grid; gap: 18px; padding: 8px 0 22px; }
+    .eyebrow { margin: 0; font-size: 12px; letter-spacing: .22em; color: var(--accent); font-weight: 700; }
+    h1 { margin: 8px 0 10px; font-size: clamp(28px, 4.4vw, 52px); line-height: 1.08; letter-spacing: -.03em; }
+    .lede { margin: 0; max-width: 780px; font-size: clamp(15px, 1.7vw, 18px); line-height: 1.75; color: #5b4c3e; }
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+    .btn, button {
+      font: inherit;
+      cursor: pointer;
+      border-radius: 10px;
+      border: 1px solid var(--line-strong);
+      background: #fffdf8;
+      color: var(--ink);
+      padding: 9px 14px;
+      min-height: 40px;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background .15s ease, border-color .15s ease, transform .1s ease;
+    }
+    .btn:hover, button:hover:not(:disabled) { background: #fff7e9; border-color: var(--accent); }
+    .btn:active, button:active:not(:disabled) { transform: translateY(1px); }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    .btn.primary, button.primary { background: var(--accent); border-color: var(--accent); color: #fffaf3; }
+    .btn.primary:hover, button.primary:hover:not(:disabled) { background: #9d4526; }
+    .btn.ghost { background: rgba(255, 250, 240, .62); }
+    .facts { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 20px 0 0; padding: 0; list-style: none; color: #6e5c4b; font-size: 13px; }
+    .facts li::before { content: "✦"; color: var(--accent); margin-right: 6px; }
+
+    .layout { display: grid; grid-template-columns: minmax(0, 1.62fr) minmax(320px, .95fr); gap: 20px; align-items: start; }
+    .stage-card {
+      position: sticky;
+      top: 18px;
+      overflow: hidden;
+      border: 1px solid var(--line-strong);
+      border-radius: var(--radius);
+      background: #e7d9c7;
+      box-shadow: var(--shadow);
+    }
+    .stage-head, .stage-foot {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 14px;
+      background: rgba(255, 250, 240, .9);
+      font-size: 13px;
+    }
+    .stage-head { border-bottom: 1px solid var(--line); }
+    .stage-foot { border-top: 1px solid var(--line); color: var(--muted); flex-wrap: wrap; }
+    .stage-head > div:first-child { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #c9a24a; box-shadow: 0 0 0 3px #c9a24a22; flex: none; }
+    #demo-status[data-tone="ok"] + .stage-meta, #demo-status[data-tone="ok"] { color: var(--ok); }
+    #demo-status[data-tone="error"] { color: #b3261e; }
+    .stage-meta { color: var(--muted); font-size: 12px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .stage-frame { background: #cdbca6; }
+    .stage-frame iframe { display: block; width: 100%; height: min(70vh, 720px); border: 0; background: #e7d9c7; }
+    .stage-frame:fullscreen { background: #000; }
+    .stage-frame:fullscreen iframe { height: 100%; }
+    .stage-foot .chip {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line); background: #fffdf8;
+    }
+    #demo-online[data-online="true"] { color: var(--ok); border-color: #a8d3bd; }
+    #demo-online[data-online="false"] { color: #8a6a3f; }
+    .stage-foot button { min-height: 34px; padding: 5px 11px; font-size: 12px; }
+    .hint { margin: 0; padding: 11px 14px; font-size: 12.5px; line-height: 1.6; color: #6e5c4b; background: #f9f1e4; border-top: 1px solid var(--line); }
+
+    .panel { display: grid; gap: 14px; }
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: rgba(255, 252, 246, .86);
+      padding: 15px;
+      box-shadow: 0 10px 30px rgba(74, 48, 26, .06);
+    }
+    .card h2 { margin: 0; font-size: 14px; letter-spacing: .02em; }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 11px; }
+    .muted { color: var(--muted); font-weight: 400; font-size: 12px; }
+    .live { display: inline-flex; align-items: center; gap: 6px; color: var(--ok); font-size: 11px; }
+    .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); animation: pulse 1.8s infinite; }
+    @keyframes pulse { 50% { opacity: .35; } }
+
+    .filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .filters button { min-height: 30px; padding: 3px 9px; font-size: 11.5px; border-radius: 999px; }
+    .filters button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: #7d341b; font-weight: 600; }
+    .filter-count { display: inline-block; min-width: 16px; margin-left: 2px; padding: 0 4px; border-radius: 999px; background: #ffffffb0; font-size: 10px; }
+    .log { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow: auto; }
+    .log-item { padding: 8px 0; border-top: 1px solid #eadfd0; }
+    .log-item:first-child { border-top: 0; }
+    .log-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .log-badge { font-size: 10px; letter-spacing: .04em; padding: 1px 6px; border-radius: 999px; background: #efe6d8; color: #6b5845; }
+    .log-badge.is-join { background: #dff2e7; color: #166144; }
+    .log-badge.is-interact { background: #fbe3d2; color: #8f3b1b; }
+    .log-badge.is-sceneChange { background: #dfe9f8; color: #275291; }
+    .log-badge.is-status { background: #eee7db; color: #6b5845; }
+    .log-badge.is-error { background: #f9dcd8; color: #a5281f; }
+    .log-badge.is-ready, .log-badge.is-response { background: #e4f0e4; color: #33613c; }
+    .log-badge.is-command, .log-badge.is-theme, .log-badge.is-system { background: #ece7f5; color: #5c4a85; }
+    .log-time { font-size: 10px; color: #9a8875; }
+    .log-title { margin: 4px 0 0; font-size: 12.5px; line-height: 1.45; word-break: break-word; }
+    .log-detail { margin: 2px 0 0; font-size: 11px; line-height: 1.45; color: #85725e; word-break: break-word; }
+    .empty { margin: 10px 0 2px; font-size: 12px; color: #9a8875; line-height: 1.6; }
+
+    .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 11px; }
+    .preset { min-height: 36px; padding: 6px 11px; font-size: 12.5px; }
+    .preset[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+    .swatch { width: 13px; height: 13px; border-radius: 50%; border: 1px solid #0000001f; }
+    .accent-row, .scene-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .accent-row label { font-size: 12.5px; color: #6e5c4b; }
+    .accent-row input[type="color"] { width: 46px; height: 36px; padding: 3px; border: 1px solid var(--line-strong); border-radius: 9px; background: #fffdf8; }
+    .accent-row button, .scene-row button { min-height: 36px; padding: 6px 12px; font-size: 12.5px; }
+    .scene-row select {
+      flex: 1 1 150px; min-width: 0; min-height: 36px; padding: 6px 9px;
+      border: 1px solid var(--line-strong); border-radius: 9px; background: #fffdf8; color: inherit; font: inherit; font-size: 12.5px;
+    }
+    .tabs { display: inline-flex; gap: 4px; padding: 2px; border-radius: 9px; background: #f0e6d6; }
+    .tabs button { min-height: 28px; padding: 2px 10px; font-size: 11.5px; border-radius: 7px; border-color: transparent; background: transparent; }
+    .tabs button[aria-pressed="true"] { background: #fffdf8; border-color: var(--line); font-weight: 600; }
+    .code {
+      margin: 0 0 10px; padding: 12px; max-height: 260px; overflow: auto;
+      border: 1px solid #e3d8c8; border-radius: 11px; background: #2d2a25; color: #f4ead8;
+      font: 11px/1.65 "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
+      white-space: pre; tab-size: 2;
+    }
+    .copy-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .copy-status { font-size: 12px; color: var(--muted); }
+    .copy-status[data-tone="ok"] { color: var(--ok); }
+    .copy-status[data-tone="error"] { color: #b3261e; }
+
+    .file-warning {
+      margin: 18px 0 0; padding: 12px 15px; border: 1px solid #e0b4a7; border-radius: 12px;
+      background: #f9e4de; color: #7d2a1b; font-size: 13px; line-height: 1.6;
+    }
+    .file-warning code { background: #ffffffa0; padding: 1px 5px; border-radius: 5px; }
+    footer { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); color: #7b6a5b; font-size: 12.5px; }
+    footer a { text-decoration: underline; text-underline-offset: 3px; }
+
+    @media (max-width: 980px) {
+      .layout { grid-template-columns: minmax(0, 1fr); }
+      .stage-card { position: static; }
+      .stage-frame iframe { height: 58vh; min-height: 320px; }
+      .log { max-height: 240px; }
+    }
+    @media (max-width: 560px) {
+      .page { padding: 18px 12px 28px; }
+      .hero { padding-bottom: 14px; }
+      .stage-head, .stage-foot { padding: 9px 11px; }
+      .stage-frame iframe { height: 56vh; min-height: 300px; }
+      .card { padding: 13px; border-radius: 14px; }
+      .filters button { font-size: 11px; }
+      .hint { font-size: 11.5px; }
+      .log { max-height: 210px; }
+      .code { max-height: 220px; font-size: 10.5px; }
+      .hero-actions .btn { flex: 1 1 auto; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .live-dot { animation: none; }
+      * { transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">F11 DESIGN WEEK · SHOWROOM</p>
+        <h1>一页看懂：可嵌入的 3D 展厅</h1>
+        <p class="lede">
+          下面就是客户最终会看到的展厅：一个 iframe、一段 <code>postMessage</code>，
+          不侵入你的页面。左侧展厅可以自由漫游、点开展位灯、跟着导览走；右侧实时显示
+          <strong>join / interact / sceneChange / status</strong> 事件，主题和接入代码都能当场复制。
+        </p>
+        <div class="hero-actions">
+          <a class="btn primary" href="#stage">开始体验 ↓</a>
+          <a class="btn ghost" href="host-minimal.html">最小宿主示例 ↗</a>
+          <a class="btn ghost" href="https://github.com/Sky-Blue-AI/vibe-coding-repo/blob/main/projects/f11-office/INTEGRATION.md" target="_blank" rel="noreferrer">接入文档 ↗</a>
+        </div>
+        <ul class="facts">
+          <li>3D 实时渲染</li>
+          <li>iframe 隔离，零宿主依赖</li>
+          <li>postMessage 事件</li>
+          <li>移动端可用</li>
+        </ul>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="stage-card" id="stage" aria-label="展厅预览">
+        <div class="stage-head">
+          <div><span class="dot"></span><span id="demo-status" role="status" aria-live="polite">正在加载展厅…</span></div>
+          <div id="demo-meta" class="stage-meta"></div>
+        </div>
+        <div class="stage-frame" id="demo-stage">
+          <iframe id="demo-frame" title="F11 展厅 3D 演示" src="about:blank" allow="fullscreen"></iframe>
+        </div>
+        <div class="stage-foot">
+          <span class="chip" id="demo-scene-label">展厅</span>
+          <span class="chip" id="demo-online" data-online="false">连接中</span>
+          <span class="chip" id="demo-theme-label">展厅原木</span>
+          <span style="flex:1"></span>
+          <button id="demo-fullscreen" type="button">全屏</button>
+          <button id="demo-reload" type="button">重新加载</button>
+        </div>
+        <p class="hint">
+          操作提示：走进 A / B / C / D 展位，点击展位灯带即可触发 <code>interact</code>；
+          左下角「上一站 / 下一站」会沿着展厅导览移动。
+        </p>
+      </section>
+
+      <aside class="panel">
+        <section class="card" aria-label="事件日志">
+          <div class="card-head">
+            <h2>事件日志</h2>
+            <span class="live"><span class="live-dot"></span>实时</span>
+          </div>
+          <div id="demo-filters" class="filters" role="group" aria-label="按事件筛选">
+            <button type="button" data-filter="all" aria-pressed="true">全部 <span class="filter-count">0</span></button>
+            <button type="button" data-filter="join" aria-pressed="false">join <span class="filter-count">0</span></button>
+            <button type="button" data-filter="interact" aria-pressed="false">interact <span class="filter-count">0</span></button>
+            <button type="button" data-filter="sceneChange" aria-pressed="false">sceneChange <span class="filter-count">0</span></button>
+            <button type="button" data-filter="status" aria-pressed="false">status <span class="filter-count">0</span></button>
+          </div>
+          <ol id="demo-log" class="log" aria-live="polite" aria-label="事件列表"></ol>
+          <p id="demo-log-empty" class="empty">还没有事件。切换主题、场景，或点击展位灯试试。</p>
+        </section>
+
+        <section class="card" aria-label="主题切换">
+          <div class="card-head">
+            <h2>一键换主题 <span class="muted">setTheme</span></h2>
+          </div>
+          <div id="demo-presets" class="presets"></div>
+          <div class="accent-row">
+            <label for="demo-accent">自定义主色</label>
+            <input id="demo-accent" type="color" value="#b4552f" data-needs-ready aria-label="自定义强调色">
+            <button id="demo-accent-apply" type="button" data-needs-ready>应用</button>
+          </div>
+        </section>
+
+        <section class="card" aria-label="场景切换">
+          <div class="card-head">
+            <h2>切换场景 <span class="muted">switchScene</span></h2>
+          </div>
+          <div class="scene-row">
+            <select id="demo-scene" data-needs-ready aria-label="选择场景">
+              <option value="showroom">showroom · 展厅</option>
+              <option value="office">office · 办公室</option>
+              <option value="office-2f">office-2f · 2F</option>
+              <option value="rooftop">rooftop · 天台</option>
+            </select>
+            <button id="demo-scene-apply" type="button" data-needs-ready>切换</button>
+            <button id="demo-back-showroom" type="button" data-needs-ready>回展厅</button>
+          </div>
+        </section>
+
+        <section class="card code-card" aria-label="接入代码">
+          <div class="card-head">
+            <h2>复制接入代码</h2>
+            <div class="tabs" role="group" aria-label="同源或跨域">
+              <button type="button" data-tab="same" aria-pressed="true">同源</button>
+              <button type="button" data-tab="cross" aria-pressed="false">跨域</button>
+            </div>
+          </div>
+          <pre id="demo-code" class="code" tabindex="0" aria-label="可复制的接入代码"></pre>
+          <div class="copy-row">
+            <button id="demo-copy" type="button" class="primary">复制接入代码</button>
+            <span id="demo-copy-status" class="copy-status" role="status"></span>
+          </div>
+        </section>
+      </aside>
+    </main>
+
+    <p id="demo-file-warning" class="file-warning" hidden>
+      当前是通过 <code>file://</code> 打开的：浏览器会给页面一个不透明 origin（<code>null</code>），
+      iframe 的 postMessage 白名单不接受它。请运行 <code>cd projects/f11-office && npm run dev</code>，
+      或把整个站点放到任意 http(s) 静态服务器后再打开。
+    </p>
+
+    <footer>
+      <span>F11 设计周 · 展厅</span>
+      <a href="index.html">进入完整办公室 ↗</a>
+      <a href="host-minimal.html">最小宿主示例 ↗</a>
+      <a href="https://github.com/Sky-Blue-AI/vibe-coding-repo/blob/main/projects/f11-office/INTEGRATION.md" target="_blank" rel="noreferrer">接入文档（INTEGRATION.md）↗</a>
+      <a href="https://github.com/Sky-Blue-AI/vibe-coding-repo/blob/main/projects/f11-office/SDK.md" target="_blank" rel="noreferrer">SDK 参考 ↗</a>
+    </footer>
+  </div>
+  <script type="module" src="/src/demo/hostDemo.js"></script>
+</body>
+</html>
