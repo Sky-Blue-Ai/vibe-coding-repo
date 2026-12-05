@@ -161,6 +161,7 @@ if (!result.ok) {
 | `hexColor` | 6 位十六进制颜色，`#RRGGBB`，例如 `#c58a5a`。 |
 | `nullableHexColor` | `hexColor` 或显式 `null`；用于 `areas[].fill`，`null` 表示只作为定位区域、不绘制色块。 |
 | `nonEmptyString` | 非空字符串；只含空白的字符串视为空。 |
+| `safeUrl` | 长度 1..2048 的字符串。只接受 `http(s)` 绝对地址或相对路径（以 `/` 开头，或由 `[\w.-]+` 段组成）；拒绝控制字符 / 空白 / 引号 / 尖括号 / 反引号 / 反斜杠、协议相对地址 `//host`、非 http(s) scheme（`javascript:` / `data:` 等）以及 `.` / `..` 路径段。运行时 `theme.js` 使用同一份 `src/safeUrl.js` 规则。 |
 | `finiteNumber` | JS `number` 且 `Number.isFinite()` 为真；`NaN`、`Infinity`、数字字符串都不接受。 |
 
 数组字段：`scenes` 至少 1 项，每个 `zones` 至少 1 项，每个
@@ -197,7 +198,7 @@ if (!result.ok) {
 | `brand.name` | `nonEmptyString` | 是 | 品牌名。 |
 | `brand.logoText` | `nonEmptyString` | 是 | Logo 文字（短文本）。 |
 | `brand.logoImage` | `nonEmptyString` | 可选 | Logo 图片路径 / URL；旧字段，当前 UI 不消费。 |
-| `brand.logoUrl` | `safeUrl` | 可选 | Logo 图片路径；只接受 `http(s)` URL 或相对路径（拒绝 `javascript:` / `data:`）。S3a 用它渲染 UI 品牌徽标。 |
+| `brand.logoUrl` | `safeUrl` | 可选 | Logo 图片路径；规则见类型表的 `safeUrl`（最多 2048 字符，拒绝 `javascript:` / `data:` 与 `..` 段）。S3a 用它渲染 UI 品牌徽标。 |
 | `brand.fontFamily` | `nonEmptyString` | 可选 | 品牌字体名或字体栈；当前只作为配置保留，不拼进 CSS。 |
 | `palette` | object | 是 | `{ accent, background, surface, text }`。 |
 | `palette.accent` | `hexColor` | 是 | 强调色。 |
@@ -210,6 +211,11 @@ S3a 起 `brand.name` / `brand.logoText` / `brand.logoUrl` 与 `palette.*` 会在
 运行时被消费：palette 写成 `--f11-*` CSS 变量（UI 卡片、强调色、正文色），
 accent 同时驱动 LED、展位灯带、kiosk 屏、角色光环与寻路指示色。宿主可通过
 `space.setTheme(patch)` 局部更新 token，无需刷新页面。
+
+覆盖边界：`palette` 只覆盖 **UI 界面**（入口按钮、状态栏、按钮、卡片、徽标、
+时间面板、场景提示、电梯提示、房间状态、小地图标题等）与 `accent` 材质；
+**不覆盖** 3D 表面颜色（地板 / 墙面 / 家具本体由 `theme.materials` 与 builder
+控制），也不覆盖成功 / 警告 / 错误、联机在线状态等其余语义状态色。
 
 ### 3.4 `scenes[]`
 
@@ -552,6 +558,24 @@ S3b 导览路线。阶段 1 只校验结构，不校验可达性或视线；`way
 ```
 
 完整内容以 `complete.json` 为准。
+
+[`config/examples/furniture-gallery.json`](examples/furniture-gallery.json) 是
+**仅用于测试 / 演示**的家具注册表样例：单场景 + 单 `build: "zones"` 区域，
+覆盖 `counter` / `fridge` / `bench` / `planter` / `table` / `chair` / `booth` /
+`poster` / `kiosk` / `rug` 等 kind。它没有登记到运行时 `sceneSources`，所以不会
+出现在页面场景切换里；`test/furniture.test.js` 直接读取它驱动构建器。
+
+**新增场景的完整步骤**（运行时场景来自代码内的登记表，不是自动扫描目录）：
+
+1. 新增 `config/scenes/<id>.json`（一个完整的 v1 空间配置）；
+2. 在 `src/layout.js` 的 `sceneSources` 登记该 JSON（顺序即 `sceneOrder`）；
+3. 若使用新的 `build` 类型才改 builder 分发，否则复用现有 `office` / `zones` /
+   `roof` / `floor2`；
+4. 重新运行 `npm run build:site` 并提交产物（服务端从同一份配置计算
+   `configHash`）。
+
+> 宿主通过 `createSpace(container, { config })` 注入任意配置尚未实现，属于后续
+> 切片；当前只读取上述编译期登记的场景。
 
 ## 7. 测试与扩展
 

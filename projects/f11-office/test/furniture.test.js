@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import {
   FURNITURE_KINDS, FURNITURE_REGISTRY, buildFurnitureItem, buildZoneFurniture, furnitureShared,
+  standard, textLines,
 } from '../src/builders/furniture.js';
 import { FURNITURE_KINDS as SCHEMA_FURNITURE_KINDS, validateSpace } from '../src/config/validator.js';
 import { buildZones } from '../src/zones.js';
@@ -73,6 +74,32 @@ test('gallery example is pure JSON and exercises 6+ furniture kinds in one zone'
   for (const kind of ['counter', 'fridge', 'bench', 'planter', 'table', 'chair', 'booth', 'poster', 'kiosk', 'rug']) {
     assert.ok(kinds.has(kind), `gallery should include ${kind}`);
   }
+});
+
+test('material cache keys include every rendering option', () => {
+  const base = { roughness: .3, metalness: .1 };
+  assert.equal(standard('#123456', base), standard('#123456', { ...base }), 'same params reuse one material');
+  for (const [key, first, second] of [
+    ['emissiveIntensity', .1, .8],
+    ['transparent', true, false],
+    ['opacity', .4, .9],
+    ['side', THREE.DoubleSide, THREE.FrontSide],
+    ['flatShading', true, false],
+  ]) {
+    assert.notEqual(
+      standard('#123456', { ...base, [key]: first }),
+      standard('#123456', { ...base, [key]: second }),
+      `same color with different ${key} must not reuse a material`,
+    );
+  }
+});
+
+test('text lines truncate by grapheme without splitting emoji', () => {
+  assert.deepEqual(textLines('abcdefghijklmnop'), ['abcdefghijkl', 'mnop']);
+  const family = '👨‍👩‍👧‍👦';
+  const lines = textLines(family.repeat(60));
+  assert.equal(lines.length, 2, 'at most two lines');
+  assert.equal(lines.join(''), family.repeat(24), '24 whole grapheme clusters, no broken emoji');
 });
 
 test('buildZones consumes the gallery zone from JSON and merges static meshes', () => {

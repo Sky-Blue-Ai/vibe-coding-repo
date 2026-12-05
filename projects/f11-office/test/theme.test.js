@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
-  DEFAULT_THEME, applyAccentColor, applyTheme, isSafeLogoUrl, registerAccentMaterial,
-  resolveTheme, themeCssVariables,
+  DEFAULT_THEME, applyAccentColor, applyTheme, captureThemeStyle, isSafeLogoUrl,
+  registerAccentMaterial, resolveTheme, restoreThemeStyle, themeCssVariables,
 } from '../src/builders/theme.js';
 
 function fakeRoot() {
@@ -22,12 +22,14 @@ function fakeRoot() {
   };
   const meta = {
     setAttribute(name, value) { attributes.set(name, value); },
-    getAttribute(name) { return attributes.get(name); },
+    getAttribute(name) { return attributes.has(name) ? attributes.get(name) : null; },
+    removeAttribute(name) { attributes.delete(name); },
   };
   const documentElement = {
     style: {
       setProperty(name, value) { docValues.set(name, value); },
       getPropertyValue(name) { return docValues.get(name) ?? ''; },
+      removeProperty(name) { docValues.delete(name); },
     },
   };
   const root = {
@@ -75,6 +77,12 @@ test('resolveTheme rejects invalid colors, unknown fields and unsafe logo URLs',
   assert.equal(isSafeLogoUrl('data:image/png;base64,AAAA'), false);
   assert.equal(isSafeLogoUrl('javascript:alert(1)'), false);
   assert.equal(isSafeLogoUrl('//evil.example/logo.png'), false);
+  // 长度与路径穿越规则与配置校验器共用：超长值在运行期也必须是错误，而不是
+  // 校验通过后才在 createSpace 里抛 TypeError。
+  assert.equal(isSafeLogoUrl(`/${'a'.repeat(2048)}`), false, 'over 2048 chars');
+  assert.equal(isSafeLogoUrl(`/${'a'.repeat(2047)}`), true, 'exactly 2048 chars');
+  assert.equal(isSafeLogoUrl('logos/../secret.png'), false, 'dot-dot segment');
+  assert.equal(isSafeLogoUrl('https://example.com/a/../b.png'), false, 'dot-dot in absolute path');
 });
 
 test('themeCssVariables exposes exactly the four palette tokens', () => {
@@ -106,6 +114,34 @@ test('applyTheme writes CSS variables and brand text without injecting markup', 
   assert.equal(nodes['#brand-logo'].src, '/logo.png');
   assert.equal(nodes['#brand-logo'].hidden, false);
   assert.equal(attributes.get('content'), '#abcdef');
+});
+
+test('applyTheme does not write host dataset, and capture/restore returns meta & CSS vars', () => {
+  const { root, values, docValues, attributes } = fakeRoot();
+  attributes.set('content', '#000000');
+  const theme = resolveTheme(DEFAULT_THEME, {
+    palette: { background: '#abcdef' },
+  });
+
+  const snapshot = captureThemeStyle(root);
+  applyTheme(root, theme);
+  assert.equal(attributes.get('content'), '#abcdef');
+  assert.equal(root.dataset.f11Theme, undefined, 'host dataset is left untouched');
+
+  assert.equal(restoreThemeStyle(snapshot), undefined);
+  assert.equal(attributes.get('content'), '#000000', 'original meta content is restored');
+  assert.equal(values.has('--f11-accent'), false, 'variables that did not exist are removed again');
+  assert.equal(docValues.has('--f11-accent'), false);
+});
+
+test('restoreThemeStyle deletes a meta content that did not exist before', () => {
+  const { root, attributes } = fakeRoot();
+  const theme = resolveTheme(DEFAULT_THEME, { palette: { background: '#abcdef' } });
+  const snapshot = captureThemeStyle(root);
+  applyTheme(root, theme);
+  assert.equal(attributes.get('content'), '#abcdef');
+  restoreThemeStyle(snapshot);
+  assert.equal(attributes.has('content'), false, 'attribute is removed, not left empty');
 });
 
 test('applyAccentColor updates registered shared materials', () => {

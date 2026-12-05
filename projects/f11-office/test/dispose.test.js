@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { disposeScene } from '../src/dispose.js';
+import { officeSceneSharedResources } from '../src/sceneResources.js';
+import { furnitureShared } from '../src/builders/furniture.js';
 
 // Node 里没有 DOM canvas；CanvasTexture 只保存 image 引用，不会调用 canvas API，
 // 所以用一个最小的 { width, height } 对象就足以验证“透明 CanvasTexture 会被释放”。
@@ -151,4 +153,39 @@ test('five simulated scene switches release every dynamic resource each time', (
   }
 
   assert.equal(sharedDisposed, 0, 'shared resources must never be disposed by a switch');
+});
+test('office scene resources retain furniture text textures across a switch', () => {
+  // 家具 / 地签文字贴图跨场景保留：office 的长期资源清单必须包含
+  // zonesShared.textures（与 furnitureShared.textures 同一个 Set）。
+  const texture = canvasTexture('furniture-text');
+  furnitureShared.textures.add(texture);
+  const material = new THREE.MeshBasicMaterial({ map: texture });
+  const world = new THREE.Group();
+  world.add(new THREE.Mesh(triangleGeometry(), material));
+
+  let disposed = 0;
+  texture.addEventListener('dispose', () => { disposed += 1; });
+
+  const shared = officeSceneSharedResources();
+  assert.ok(shared.textures.has(texture), 'office shared resources must include furniture textures');
+  const result = disposeScene(world, shared);
+
+  assert.equal(disposed, 0, 'cached furniture texture must survive leaving the office scene');
+  assert.equal(result.textures, 0);
+  furnitureShared.textures.delete(texture);
+  texture.dispose();
+});
+
+test('a scene-private texture is still released with the same office shared list', () => {
+  const texture = canvasTexture('scene-private');
+  const material = new THREE.MeshBasicMaterial({ map: texture });
+  const world = new THREE.Group();
+  world.add(new THREE.Mesh(triangleGeometry(), material));
+
+  let disposed = 0;
+  texture.addEventListener('dispose', () => { disposed += 1; });
+  const result = disposeScene(world, officeSceneSharedResources());
+
+  assert.equal(disposed, 1, 'textures not in the shared list must be disposed');
+  assert.equal(result.textures, 1);
 });

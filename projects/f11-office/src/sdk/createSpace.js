@@ -10,6 +10,7 @@ import { buildZones, zonesShared } from '../zones.js';
 import { buildFloor2, floor2Shared } from '../floor2.js';
 import { buildRoof, roofShared } from '../roof.js';
 import { disposeScene } from '../dispose.js';
+import { officeSceneSharedResources } from '../sceneResources.js';
 import { connectOffice } from '../multiplayer.js';
 import { localInputBlocked, sceneSwitchIntent } from '../sceneTransition.js';
 import {
@@ -673,17 +674,6 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
       world.clear();
       peers.clear();
     }
-    // 家具注册表会按 item.color 在构建期新建材质；officeShared 是模块加载
-    // 时的快照，这里在切场景时再并上 zonesShared（与家具共用同一个 Set），
-    // 避免 disposeScene 把仍被缓存复用的材质释放掉。
-    worldShared = id === 'office'
-      ? {
-          materials: new Set([...officeShared.materials, ...zonesShared.materials]),
-          geometries: new Set([...officeShared.geometries, ...zonesShared.geometries]),
-          textures: officeShared.textures,
-        }
-      : id === 'office-2f' ? floor2Shared : roofShared;
-
     route = [];
     pendingSeat = seated = awaitingSeat = null;
     markerUntil = 0; seatRequest = 0; noticeUntil = 0;
@@ -720,6 +710,13 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
       features = roof.features;
       lighting.setCity(roof.city);
     }
+
+    // 构建完成后再快照长期资源：zones builder 会在 buildZones 期间把家具材质
+    // 与文字贴图登记进 zonesShared，过早快照会漏掉它们，切场景时 disposeScene
+    // 就会释放仍在缓存复用的资源。
+    worldShared = id === 'office'
+      ? officeSceneSharedResources()
+      : id === 'office-2f' ? floor2Shared : roofShared;
 
     // 场景重建后无条件恢复本地缓存状态：单机切走再切回时视觉已随场景销毁，
     // 不能靠 toggle 推断旧状态。syncSceneInteractState 只处理状态表里实际

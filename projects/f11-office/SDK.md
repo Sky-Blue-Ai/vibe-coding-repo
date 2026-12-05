@@ -184,14 +184,38 @@ space.setTheme({
 - `palette.*` → `--f11-accent` / `--f11-background` / `--f11-surface` /
   `--f11-text` CSS 变量（状态栏、按钮、卡片、徽标）；
 - `brand.name` / `brand.logoText` / `brand.logoUrl` → 状态栏品牌徽标（文字走
-  `textContent`，URL 只接受 http(s) 或相对路径）；
+  `textContent`；URL 与配置校验共用 `src/safeUrl.js`：不超过 2048 字符，只接受
+  http(s) 或相对路径，拒绝 `javascript:` / `data:` 与 `.` / `..` 路径段）；
 - `palette.accent` → office LED、展位灯带、kiosk 屏、角色光环、寻路点；
 - 配置不会被拼进 `innerHTML` 或 `cssText`，颜色必须是 6 位 hex。
+- `applyTheme` 只写 CSS 变量、品牌文字与 `meta[name="theme-color"]`；`destroy`
+  会恢复创建前的变量值与 meta content（原属性不存在则删除），不写宿主
+  `dataset`。
 
 > 边界：`palette` 覆盖入口按钮、状态栏、卡片、徽标、时间面板、场景提示、电梯提示、
 > 房间状态、小地图标题等 **UI 界面**（以及 `accent` 材质：LED、灯带、kiosk 屏、角色光环、
 > 寻路点）；**不覆盖** 3D 表面颜色（地板 / 墙面 / 家具本体材质由 `theme.materials` 控制）
 > 与其余语义状态色（成功 / 警告 / 错误、联机在线状态等仍用固定色）。
+
+### 单实例限制
+
+accent 材质登记在模块级集合里（office.js / furniture.js 在模块加载时创建共享
+材质），因此**同一个页面只应创建一个 `createSpace` 实例**。同页多实例会共享
+同一批 3D 强调材质，一个实例 `setTheme` 会同时改变另一个实例的颜色；CSS 变量
+与 DOM 覆盖层也按 id 查找，多实例会互相覆盖。需要同页多实例时应改成按实例
+登记并在 `destroy` 注销，属于后续切片。
+
+## 场景来源
+
+运行时场景不是自动扫描目录，而是编译期登记：
+
+1. 新增 `config/scenes/<id>.json`；
+2. 在 `src/layout.js` 的 `sceneSources` 登记（顺序即 `sceneOrder`）；
+3. 重新运行 `npm run build:site` 并提交产物。
+
+`config/examples/furniture-gallery.json` 只用于测试家具注册表，没有登记进
+`sceneSources`，不会出现在页面里。宿主通过 `options.config` 注入任意配置尚未
+实现（后续切片）。
 
 ## 本切片不做
 

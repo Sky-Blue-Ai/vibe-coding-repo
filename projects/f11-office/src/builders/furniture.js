@@ -19,8 +19,20 @@ const materialCache = new Map();
 // disposeScene 跳过；zonesShared.materials 直接引用同一个 Set。
 const furnitureMaterials = new Set();
 
-function standard(color, options = {}) {
-  const key = `${color}|${options.roughness ?? ''}|${options.metalness ?? ''}|${options.emissive ?? ''}`;
+// 影响外观的材质参数都必须进缓存键：只按颜色缓存会把「同色不同参数」的
+// 材质错误复用（例如给某个展位单独设 emissiveIntensity / 透明，结果整组
+// 同色家具一起变化）。
+const MATERIAL_OPTION_KEYS = [
+  'roughness', 'metalness', 'emissive', 'emissiveIntensity',
+  'transparent', 'opacity', 'side', 'flatShading',
+];
+
+function materialCacheKey(color, options) {
+  return [color, ...MATERIAL_OPTION_KEYS.map(key => options[key] ?? '')].join('|');
+}
+
+export function standard(color, options = {}) {
+  const key = materialCacheKey(color, options);
   let material = materialCache.get(key);
   if (!material) {
     material = new THREE.MeshStandardMaterial({ color, roughness: .82, ...options });
@@ -94,15 +106,46 @@ function cylinder(parent, material, x, y, z, radius, height) {
   return mesh;
 }
 
-// 文字贴图按内容缓存，纹理进入 furnitureShared.textures（跨场景复用）。
+// 文字贴图按内容缓存（LRU），纹理进入 furnitureShared.textures（跨场景复用）。
+// 上限避免宿主用大量不同文案把 CanvasTexture / GPU 纹理解放不了的情况。
+const TEXT_TEXTURE_CACHE_LIMIT = 64;
+const TEXT_MAX_LENGTH = 120;
+const TEXT_LINE_LENGTH = 12;
+const TEXT_MAX_LINES = 2;
 const textTextures = new Map();
+
+const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter
+  ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+  : null;
+
+// 按用户可见字符切分：Array.from 处理代理对，Intl.Segmenter 再处理组合 emoji /
+// 变体选择符，避免把 emoji 或带声调的字符从中间截断。
+function graphemes(text) {
+  const value = String(text);
+  if (segmenter) return [...segmenter.segment(value)].map(part => part.segment);
+  return Array.from(value);
+}
+
+// 导出给单测：最多 2 行、每行 12 个字符，超出部分截断。
+export function textLines(text, maxLength = TEXT_MAX_LENGTH, lineLength = TEXT_LINE_LENGTH, maxLines = TEXT_MAX_LINES) {
+  const chars = graphemes(text).slice(0, maxLength);
+  const lines = [];
+  for (let index = 0; index < chars.length && lines.length < maxLines; index += lineLength) {
+    lines.push(chars.slice(index, index + lineLength).join(''));
+  }
+  return lines;
+}
 
 function textTexture(text, { background = '#24302f', color = '#ffffff', width = 512, height = 256 } = {}) {
   if (!text || typeof document === 'undefined') return null;
-  const label = String(text).slice(0, 120);
+  const label = graphemes(text).slice(0, TEXT_MAX_LENGTH).join('');
   const key = `${label}|${background}|${color}|${width}x${height}`;
   let texture = textTextures.get(key);
-  if (!texture) {
+  if (texture) {
+    // Map 的插入顺序即 LRU 顺序：命中后移到末尾。
+    textTextures.delete(key);
+    textTextures.set(key, texture);
+  } else {
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
@@ -114,10 +157,7 @@ function textTexture(text, { background = '#24302f', color = '#ffffff', width = 
     context.textBaseline = 'middle';
     context.font = '700 64px "PingFang SC", system-ui, sans-serif';
     // 最多两行、每行 12 字，超长直接截断；fillText 不解析 HTML。
-    const lines = [];
-    for (let index = 0; index < label.length && lines.length < 2; index += 12) {
-      lines.push(label.slice(index, index + 12));
-    }
+    const lines = textLines(text);
     lines.forEach((line, index) => {
       context.fillText(line, width / 2, height / 2 + (index - (lines.length - 1) / 2) * 74, width - 40);
     });
@@ -126,8 +166,20 @@ function textTexture(text, { background = '#24302f', color = '#ffffff', width = 
     texture.anisotropy = 4;
     textTextures.set(key, texture);
     furnitureShared.textures.add(texture);
+    // 超出上限时淘汰最久未使用的贴图；同时从共享集合移除并释放 GPU 资源。
+    while (textTextures.size > TEXT_TEXTURE_CACHE_LIMIT) {
+      const oldestKey = textTextures.keys().next().value;
+      const oldest = textTextures.get(oldestKey);
+      textTextures.delete(oldestKey);
+      furnitureShared.textures.delete(oldest);
+      oldest?.dispose();
+    }
   }
   return texture;
+}
+
+export function textTextureCacheSize() {
+  return textTextures.size;
 }
 
 function textPanel(parent, text, x, y, z, width, height, options) {

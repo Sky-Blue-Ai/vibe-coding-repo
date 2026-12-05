@@ -9,6 +9,10 @@
 //   - 运行时 setTheme() 只改 token，不重建场景；CSS 变量即时生效，材质颜色
 //     下一帧即生效。
 
+import { isSafeLogoUrl } from '../safeUrl.js';
+
+export { isSafeLogoUrl };
+
 export const THEME_CSS_VARIABLES = Object.freeze([
   '--f11-accent',
   '--f11-background',
@@ -35,18 +39,6 @@ function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
-// logo URL 只接受相对路径或 http(s) 绝对地址；拒绝 javascript:/data: 等
-// 可能被复用到其它上下文的 scheme，也拒绝引号、尖括号、空白与控制字符。
-export function isSafeLogoUrl(value) {
-  if (typeof value !== 'string' || value.length === 0) return false;
-  if (value.length > 2048) return false;
-  if (/[\u0000-\u001f\u007f\s"'<>`\\]/.test(value)) return false;
-  if (value.startsWith('//')) return false; // 协议相对 URL 会指向外部主机
-  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(value);
-  if (scheme) return /^https?$/i.test(scheme[1]);
-  return value.startsWith('/') || /^[\w.-]+(\/[\w.-]+)*$/.test(value);
-}
-
 function readBrand(baseBrand, patch, label) {
   const brand = { ...baseBrand };
   if (patch == null) return brand;
@@ -56,7 +48,7 @@ function readBrand(baseBrand, patch, label) {
     if (value == null) continue;
     if (typeof value !== 'string') throw new TypeError(`${label}.brand.${key} 必须是字符串`);
     if (key === 'logoUrl' && value !== '' && !isSafeLogoUrl(value)) {
-      throw new TypeError(`${label}.brand.logoUrl 只接受 http(s) 或相对路径，收到 ${JSON.stringify(value)}`);
+      throw new TypeError(`${label}.brand.logoUrl 只接受 http(s) 或相对路径（≤2048 字符、不含 .. 段），收到 ${JSON.stringify(value)}`);
     }
     brand[key] = value;
   }
@@ -108,6 +100,11 @@ export function themeCssVariables(theme) {
 
 // 登记跟随 accent 的 3D 材质。office.js 的 LED、家具 builder 的展位高亮 /
 // 自助屏都通过这里加入；材质是模块级共享对象，切换主题不需要重建场景。
+//
+// 限制：这是一个模块级集合，只支持「同页单个 createSpace 实例」。当前材质
+// 本身也是模块级共享的（office.js / furniture.js 在模块加载时创建），所以
+// 多实例会共享同一批 accent 材质：一个实例 setTheme 会同时改变另一个实例的
+// 3D 强调色。若将来需要同页多实例，应改成按实例登记并在 destroy 时注销。
 const accentMaterials = new Set();
 
 export function registerAccentMaterial(material) {
@@ -135,21 +132,36 @@ function setVar(target, name, value) {
   if (target?.style?.setProperty) target.style.setProperty(name, value);
 }
 
-// 记录创建前的内联变量值，destroy 时恢复，避免嵌入式实例污染宿主页面。
+// 记录创建前的内联变量值、meta[theme-color] 与 dataset 状态，destroy 时恢复，
+// 避免嵌入式实例污染宿主页面。原属性不存在时恢复会删除它，而不是留一个空值。
 export function captureThemeStyle(root) {
-  const targets = [root, root?.ownerDocument?.documentElement].filter(Boolean);
-  return targets.map(target => ({
-    target,
-    values: Object.fromEntries(THEME_CSS_VARIABLES.map(name => [name, target.style.getPropertyValue(name)])),
-  }));
+  const document = root?.ownerDocument ?? globalThis.document;
+  const targets = [root, document?.documentElement].filter(Boolean);
+  const meta = document?.querySelector?.('meta[name="theme-color"]');
+  const metaContent = meta?.getAttribute?.('content');
+  return {
+    targets: targets.map(target => ({
+      target,
+      values: Object.fromEntries(THEME_CSS_VARIABLES.map(name => [name, target.style.getPropertyValue(name)])),
+    })),
+    meta: meta
+      ? { target: meta, content: metaContent == null ? null : metaContent }
+      : null,
+  };
 }
 
 export function restoreThemeStyle(snapshot) {
-  for (const { target, values } of snapshot ?? []) {
+  const targets = snapshot?.targets ?? [];
+  for (const { target, values } of targets) {
     for (const [name, value] of Object.entries(values)) {
       if (value) target.style.setProperty(name, value);
       else target.style.removeProperty(name);
     }
+  }
+  if (snapshot?.meta) {
+    const { target, content } = snapshot.meta;
+    if (content === null) target.removeAttribute?.('content');
+    else target.setAttribute?.('content', content);
   }
 }
 
@@ -186,6 +198,7 @@ export function applyTheme(root, theme) {
 
   const meta = document?.querySelector?.('meta[name="theme-color"]');
   meta?.setAttribute('content', theme.palette.background);
-  if (root.dataset) root.dataset.f11Theme = theme.brand.name || '';
+  // 不再写 root.dataset.f11Theme：没有消费者，且宿主 dataset 属于外部状态，
+  // 少写一个属性就少一处 destroy 需要恢复的污染面。
   return theme;
 }

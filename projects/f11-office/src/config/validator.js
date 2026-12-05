@@ -12,6 +12,8 @@
 // 返回 { ok, errors: [{ path, message }] }；path 使用
 // `scenes[0].zones[1].seats[2].id` 这样的下标路径，根节点为 `$`。
 
+import { isSafeLogoUrl } from '../safeUrl.js';
+
 export const SUPPORTED_SCHEMA_VERSION = 1;
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
@@ -137,16 +139,18 @@ function optionalStringField(object, key, path, errors) {
   return stringField(object, key, path, errors);
 }
 
-// logo URL 只允许 http(s) 或相对路径；显式拒绝 javascript:/data: 等 scheme。
+// logo URL 只允许 http(s) 或相对路径；与 theme.js 共用 safeUrl.js 的同一套
+// 规则（长度上限、拒绝 javascript:/data: 与 .. 路径段），避免校验通过但
+// createSpace 运行期抛错。
 function optionalUrlField(object, key, path, errors) {
   const value = optionalStringField(object, key, path, errors);
   if (value === null) return null;
-  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(value);
-  const safe = !/[\u0000-\u001f\u007f\s"'<>`\\]/.test(value)
-    && !value.startsWith('//')
-    && (!scheme || /^https?$/i.test(scheme[1]));
-  if (!safe) {
-    error(errors, joinPath(path, key), 'expected a relative path or http(s) URL');
+  if (!isSafeLogoUrl(value)) {
+    error(
+      errors,
+      joinPath(path, key),
+      'expected a relative path or http(s) URL (max 2048 chars, no "." or ".." path segments)',
+    );
     return null;
   }
   return value;
