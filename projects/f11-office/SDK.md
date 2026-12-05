@@ -41,10 +41,12 @@ space.destroy();               // 释放 renderer / 监听器 / 网络 / 定时�
 
 | 成员 | 说明 |
 | --- | --- |
-| `createSpace(container, { name, debug })` | 创建实例并立即加载办公室场景。`debug` 默认跟随 Vite `import.meta.env.DEV`。 |
+| `createSpace(container, { name, debug, theme })` | 创建实例并立即加载办公室场景。`debug` 默认跟随 Vite `import.meta.env.DEV`。`theme` 是可选的部分 token（`brand` / `palette`），会覆盖配置里的 `space.theme`。 |
 | `on(type, handler)` | 订阅事件，返回取消订阅函数。 |
 | `off(type, handler)` | 取消订阅。 |
 | `getState()` | `{ sceneId, sceneLabel, self, peerCount, onlineCount, online, destroyed }`。`self` 含 `name/sessionId/color/sceneId/x/z/heading/seatId`；`peerCount` 是不含自己的同场景人数（数字），`onlineCount` 是含自己的在线总数。不要与 `peers` 事件的列表负载混淆。 |
+| `setTheme(patch)` | 运行期局部更新主题 token（例如 `{ palette: { accent: '#ff0066' } }`）。CSS 变量、品牌徽标与关键 3D 材质（LED / 展位灯带 / kiosk 屏 / 角色光环 / 寻路指示）下一帧生效，不重建场景、不刷新页面。返回更新后的完整 token。 |
+| `getTheme()` | 返回当前品牌与 palette token 的副本，可留给下次 `setTheme` 作为基线。 |
 | `destroy()` | 停止动画循环、离开房间并清空重连定时器、移除全部 DOM / window 监听、移除 SDK 插入的覆盖层节点、`disposeScene` + `renderer.dispose()` + `forceContextLoss()`，并断开闭包对场景图的引用。第一次返回 `true`，之后返回 `false`。 |
 | `setName(name)` | 改名并返回 `Promise<string>`（resolve 清洗后的名字）。联机时等服务端 `name-changed` ack；单机立即更新名字牌。同名房间其他人通过 schema 在 500ms 内看到新名字。 |
 | `switchScene(sceneId)` | 切换场景并返回 `Promise<{ sceneId, label }>`。复用现有 `switch-scene` 协议；成功的 Promise 在 `sceneChange` 事件应用后 resolve，失败只会 settle 一次。 |
@@ -157,8 +159,66 @@ npm run test:sdk-commands  # S2b：改名延迟 / 非法名 / 默认拒绝传送
 否则「新配置 + 旧 buildVersion」可能通过版本闸门，却因为客户端读不到新字段而静默失去
 灯 / 投影幕同步。
 
+注意 `buildVersion` 只覆盖 wire 结构（schema / 报文形状）；纯渲染差异（几何、材质、
+观感调整）不会触发版本校验，这类改动只需重新构建并在 PR 描述里说明。
+
+## 主题 token（S3a）
+
+配置的 `space.theme` 提供默认品牌与配色；`options.theme` 与 `setTheme(patch)`
+都只合并传入的字段：
+
+```js
+const space = createSpace(container, {
+  name: '访客',
+  theme: { palette: { accent: '#ff0066' } },
+});
+
+space.setTheme({
+  brand: { name: '客户品牌', logoText: 'CB' },
+  palette: { accent: '#0d6efd', background: '#f2f5ff' },
+});
+```
+
+应用点：
+
+- `palette.*` → `--f11-accent` / `--f11-background` / `--f11-surface` /
+  `--f11-text` CSS 变量（状态栏、按钮、卡片、徽标）；
+- `brand.name` / `brand.logoText` / `brand.logoUrl` → 状态栏品牌徽标（文字走
+  `textContent`；URL 与配置校验共用 `src/safeUrl.js`：不超过 2048 字符，只接受
+  http(s) 或相对路径，拒绝 `javascript:` / `data:` 与 `.` / `..` 路径段）；
+- `palette.accent` → office LED、展位灯带、kiosk 屏、角色光环、寻路点；
+- 配置不会被拼进 `innerHTML` 或 `cssText`，颜色必须是 6 位 hex。
+- `applyTheme` 只写 CSS 变量、品牌文字与 `meta[name="theme-color"]`；`destroy`
+  会恢复创建前的变量值与 meta content（原属性不存在则删除），不写宿主
+  `dataset`。
+
+> 边界：`palette` 覆盖入口按钮、状态栏、卡片、徽标、时间面板、场景提示、电梯提示、
+> 房间状态、小地图标题等 **UI 界面**（以及 `accent` 材质：LED、灯带、kiosk 屏、角色光环、
+> 寻路点）；**不覆盖** 3D 表面颜色（地板 / 墙面 / 家具本体材质由 `theme.materials` 控制）
+> 与其余语义状态色（成功 / 警告 / 错误、联机在线状态等仍用固定色）。
+
+### 单实例限制
+
+accent 材质登记在模块级集合里（office.js / furniture.js 在模块加载时创建共享
+材质），因此**同一个页面只应创建一个 `createSpace` 实例**。同页多实例会共享
+同一批 3D 强调材质，一个实例 `setTheme` 会同时改变另一个实例的颜色；CSS 变量
+与 DOM 覆盖层也按 id 查找，多实例会互相覆盖。需要同页多实例时应改成按实例
+登记并在 `destroy` 注销，属于后续切片。
+
+## 场景来源
+
+运行时场景不是自动扫描目录，而是编译期登记：
+
+1. 新增 `config/scenes/<id>.json`；
+2. 在 `src/layout.js` 的 `sceneSources` 登记（顺序即 `sceneOrder`）；
+3. 重新运行 `npm run build:site` 并提交产物。
+
+`config/examples/furniture-gallery.json` 只用于测试家具注册表，没有登记进
+`sceneSources`，不会出现在页面里。宿主通过 `options.config` 注入任意配置尚未
+实现（后续切片）。
+
 ## 本切片不做
 
 - iframe / postMessage（S2c）。
-- `setTheme(tokens)`：stage-1 后续，待 S3a 的 `src/builders/theme.js` 合并后接入
-  （PR #13）。本切片不暴露该命令，也不在构建产物里保留占位实现。
+- iframe / postMessage（S2c）。`setName` / `switchScene` / `teleport` 已由 S2b
+  提供，`setTheme` / `getTheme` 由本 PR 提供。

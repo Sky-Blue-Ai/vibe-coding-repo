@@ -200,6 +200,16 @@ test('invalid fixtures report exact paths (structure, enum and unknown fields)',
       path: 'space.theme.brand.logoImage',
     },
     {
+      label: 'over-long brand logo URL',
+      mutate: config => { config.space.theme.brand.logoUrl = `/${'a'.repeat(3000)}`; },
+      path: 'space.theme.brand.logoUrl',
+    },
+    {
+      label: 'dot-dot segment in brand logo URL',
+      mutate: config => { config.space.theme.brand.logoUrl = 'logos/../secret.png'; },
+      path: 'space.theme.brand.logoUrl',
+    },
+    {
       label: 'bad theme material color',
       mutate: config => { config.space.theme.materials = { wood: 'oak' }; },
       path: 'space.theme.materials.wood',

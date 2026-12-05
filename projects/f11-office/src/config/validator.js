@@ -12,6 +12,8 @@
 // 返回 { ok, errors: [{ path, message }] }；path 使用
 // `scenes[0].zones[1].seats[2].id` 这样的下标路径，根节点为 `$`。
 
+import { isSafeLogoUrl } from '../safeUrl.js';
+
 export const SUPPORTED_SCHEMA_VERSION = 1;
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
@@ -23,7 +25,7 @@ const SEAT_STYLES = ['deskChair', 'armchair', 'bench', 'stool', 'patio'];
 // S1b 要外置的现有场景不只有柜台和冰箱：桌子、椅子、阳伞、花盆、长椅、
 // 卡座、海报、地毯、自助机等都以程序化 props 的形式存在。v1 先给出白名单，
 // 避免 S1b 外置时被迫把这些物件塞进 obstacle 或临时升 v2。
-const FURNITURE_KINDS = [
+export const FURNITURE_KINDS = [
   'counter', 'fridge', 'table', 'desk', 'chair', 'sofa', 'bench', 'stool',
   'planter', 'umbrella', 'booth', 'poster', 'rug', 'kiosk', 'lamp', 'screen', 'shelf',
 ];
@@ -135,6 +137,23 @@ function optionalPositiveField(object, key, path, errors) {
 function optionalStringField(object, key, path, errors) {
   if (!Object.hasOwn(object, key)) return null;
   return stringField(object, key, path, errors);
+}
+
+// logo URL 只允许 http(s) 或相对路径；与 theme.js 共用 safeUrl.js 的同一套
+// 规则（长度上限、拒绝 javascript:/data: 与 .. 路径段），避免校验通过但
+// createSpace 运行期抛错。
+function optionalUrlField(object, key, path, errors) {
+  const value = optionalStringField(object, key, path, errors);
+  if (value === null) return null;
+  if (!isSafeLogoUrl(value)) {
+    error(
+      errors,
+      joinPath(path, key),
+      'expected a relative path or http(s) URL (max 2048 chars, no "." or ".." path segments)',
+    );
+    return null;
+  }
+  return value;
 }
 
 function optionalIdField(object, key, path, errors) {
@@ -363,10 +382,11 @@ function validateBrand(brand, errors) {
     error(errors, 'space.theme.brand', `expected an object, got ${describe(brand)}`);
     return;
   }
-  checkUnknown(brand, ['name', 'logoText', 'logoImage', 'fontFamily'], 'space.theme.brand', errors);
+  checkUnknown(brand, ['name', 'logoText', 'logoImage', 'logoUrl', 'fontFamily'], 'space.theme.brand', errors);
   stringField(brand, 'name', 'space.theme.brand', errors);
   stringField(brand, 'logoText', 'space.theme.brand', errors);
   optionalStringField(brand, 'logoImage', 'space.theme.brand', errors);
+  optionalUrlField(brand, 'logoUrl', 'space.theme.brand', errors);
   optionalStringField(brand, 'fontFamily', 'space.theme.brand', errors);
 }
 
@@ -490,7 +510,7 @@ function validateSeats(seats, path, sceneSeatIds, errors) {
   }
 }
 
-function validateFurniture(furniture, path, errors) {
+function validateFurniture(furniture, path, errors, zoneId = null) {
   const ids = new Map();
   for (let index = 0; index < furniture.length; index += 1) {
     const item = furniture[index];
@@ -499,7 +519,9 @@ function validateFurniture(furniture, path, errors) {
       error(errors, itemPath, `expected an object, got ${describe(item)}`);
       continue;
     }
-    checkUnknown(item, ['id', 'kind', 'x', 'z', 'width', 'depth', 'height', 'color'], itemPath, errors);
+    checkUnknown(item, [
+      'id', 'kind', 'x', 'z', 'width', 'depth', 'height', 'color', 'rotation', 'facing', 'text',
+    ], itemPath, errors);
     const id = optionalIdField(item, 'id', itemPath, errors);
     registerUnique(ids, id, `${itemPath}.id`, 'furniture', errors);
     const kind = stringField(item, 'kind', itemPath, errors);
@@ -507,7 +529,7 @@ function validateFurniture(furniture, path, errors) {
       error(
         errors,
         `${itemPath}.kind`,
-        `unknown furniture kind ${JSON.stringify(kind)}; expected one of ${FURNITURE_KINDS.join(', ')}`,
+        `unknown furniture kind ${JSON.stringify(kind)}${zoneId ? ` in zone ${JSON.stringify(zoneId)}` : ''}; expected one of ${FURNITURE_KINDS.join(', ')}`,
       );
     }
     numberField(item, 'x', itemPath, errors);
@@ -516,6 +538,13 @@ function validateFurniture(furniture, path, errors) {
     positiveField(item, 'depth', itemPath, errors);
     optionalPositiveField(item, 'height', itemPath, errors);
     optionalColorField(item, 'color', itemPath, errors);
+    // rotation 是绕 Y 轴的弧度；facing ±1 是更直观的整段朝向（0 / π）。
+    optionalNumberField(item, 'rotation', itemPath, errors);
+    const facing = optionalNumberField(item, 'facing', itemPath, errors);
+    if (facing !== null && facing !== 1 && facing !== -1) {
+      error(errors, `${itemPath}.facing`, `facing must be 1 or -1, got ${facing}`);
+    }
+    optionalStringField(item, 'text', itemPath, errors);
   }
 }
 
@@ -772,7 +801,7 @@ function validateZone(zone, path, sceneIds, errors) {
   if (seats !== null) validateSeats(seats, `${path}.seats`, sceneIds.seatIds, errors);
 
   const furniture = arrayField(zone, 'furniture', path, errors);
-  if (furniture !== null) validateFurniture(furniture, `${path}.furniture`, errors);
+  if (furniture !== null) validateFurniture(furniture, `${path}.furniture`, errors, id);
 
   const labels = arrayField(zone, 'labels', path, errors);
   if (labels !== null) validateLabels(labels, `${path}.labels`, errors);

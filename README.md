@@ -193,11 +193,16 @@ node scripts/headless-multi-scene.mjs --port 5216 --report /tmp/c3.json --screen
 
 **configHash + buildVersion**：`configHash` 是加载器对合并后的配置（只覆盖
 `config/scenes/*.json` 的数据）做键排序 + FNV-1a 64 位稳定哈希得到的 16 位
-十六进制指纹；`buildVersion` 取 `package.json` 的 `version`，覆盖 builder /
-导航 / 互动映射等**代码**。部署新代码时递增 version，哈希和代码版本一起决定
-客户端能否加入。**wire 结构变更（Colyseus schema / 互动报文形状，例如 S1c 的
-`objects` map）即使配置 JSON 没变也必须 bump `buildVersion`**，否则旧版本号会
-通过闸门、却因读不到新字段而静默失同步：
+十六进制指纹；`buildVersion` 取 `package.json` 的 `version`，只用于标识
+**wire 结构**（Colyseus schema / 互动报文形状 / join 协议）是否兼容。部署新
+代码时递增 version，哈希和代码版本一起决定客户端能否加入。**wire 结构变更
+（例如 S1c 的 `objects` map）即使配置 JSON 没变也必须 bump `buildVersion`**，
+否则旧版本号会通过闸门、却因读不到新字段而静默失同步。
+
+注意：`buildVersion` **不校验渲染差异**。几何 / 材质 / 观感调整不会改变
+wire 结构，不需要 bump version；这类改动只需重新构建并部署同一 commit 的
+静态产物。反之，纯前端渲染改动不应依赖版本闸门来强制刷新。版本闸门要解决的
+是「旧客户端读不懂新报文」，不是「像素必须一致」：
 
 - 服务端持有 `configHash` / `buildVersion` 时，join **必须携带两者**。缺失返回
   `config-hash-required` / `build-version-required`；不一致返回
@@ -322,6 +327,7 @@ GitHub Pages + GitHub Actions：
 - **wire 结构变更必须 bump `buildVersion`**：Colyseus schema / 互动报文形状改动时，递增
   `projects/f11-office/package.json` 的 version 并重新构建静态产物；`/health.buildVersion`
   会跟随，避免「新配置 + 旧 buildVersion」通过版本闸门却读不到新字段。
+  纯几何 / 材质 / 观感等渲染差异不属于 wire 变更，不校验、无需 bump。
 
 ## 安全须知
 

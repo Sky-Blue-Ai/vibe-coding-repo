@@ -31,5 +31,16 @@ form.addEventListener('submit', event => {
   office.hidden = false;
   // 表单只会提交一次；保留 destroy 以免宿主重复进入时叠加实例。
   space?.destroy();
-  space = createSpace(office, { name });
+  try {
+    space = createSpace(office, { name });
+  } catch (error) {
+    // createSpace 可能因 WebGL 不可用或宿主注入的主题 / 配置非法而抛错。
+    // 不回退入口会让页面停在「入口已隐藏、3D 未启动」的死界面。
+    console.error('[f11-office] createSpace failed', error);
+    space = null;
+    entry.hidden = false;
+    office.hidden = true;
+    nameError.textContent = '3D 场景启动失败，请刷新页面重试，或检查浏览器是否支持 WebGL。';
+    nameError.hidden = false;
+  }
 });

@@ -113,7 +113,7 @@ curl -s http://localhost:3000/health
 - `ok` / `status`：HTTP 恒为 200（房间服务正常时）；`status` 为 `open`（可加入）、`locked` 或 `no-room`。
 - `online`：当前办公室房间的在线人数（所有 `office` 房间客户端数之和）。
 - `rooms.items`：每个房间的 `clients` 与 `locked`；不返回 `roomId` 等内部标识。
-- `configHash`：服务端加载的 `config/scenes/*.json` 指纹；`buildVersion`：服务端代码版本（`package.json` 的 `version`）。两者用于确认静态前端与 WS 服务来自同一份配置和代码。
+- `configHash`：服务端加载的 `config/scenes/*.json` 指纹；`buildVersion`：wire 结构版本（`package.json` 的 `version`，不覆盖纯渲染差异）。两者用于确认静态前端与 WS 服务来自同一份配置和 wire 协议。
 - `allowTeleport`：服务端是否开启 `ALLOW_TELEPORT`。
 
 房间查询失败时返回 HTTP 503 与固定的 `{ "ok": false, "status": "error", "schemaVersion": ..., "configHash": ..., "buildVersion": ..., "scenes": [...] }`；不返回异常消息，具体错误只写服务端日志。Docker 镜像自带 `HEALTHCHECK`，Compose 下可直接 `docker inspect --format '{{.State.Health.Status}}'` 查看。
@@ -178,7 +178,9 @@ GitHub Pages 只托管静态文件，**不能运行 Node / WebSocket 服务**：
 客户端 join 时会携带 `configHash` + `buildVersion`，服务端不一致会直接拒绝：
 
 - `configHash` 覆盖 `config/scenes/*.json` 数据；
-- `buildVersion` 覆盖代码（取 `package.json` 的 `version`）。
+- `buildVersion` 覆盖 **wire 结构**（Colyseus schema / 互动报文形状 / join 协议），
+  取 `package.json` 的 `version`。它**不校验渲染差异**：几何 / 材质 / 观感调整
+  不会改变 wire 结构，不需要 bump version，只需重建并部署同一 commit 的产物。
 
 所以静态前端和 WS 服务必须来自同一个 commit。发布新代码时：
 

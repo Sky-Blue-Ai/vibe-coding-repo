@@ -7,7 +7,9 @@
 - 版本：`schemaVersion: 1`
 - 校验器：[`src/config/validator.js`](../src/config/validator.js)（零依赖）
 - 示例：[`config/examples/minimal.json`](examples/minimal.json)、
-  [`config/examples/complete.json`](examples/complete.json)
+  [`config/examples/complete.json`](examples/complete.json)、
+  [`config/examples/furniture-gallery.json`](examples/furniture-gallery.json)
+  （S3a：一个 zone 用纯 JSON 摆出全部 17 种家具）
 - 测试：`npm test`（`test/config.test.js`）
 
 > 正式场景数据已经外置到 `config/scenes/*.json`，由 `src/layout.js` 加载并
@@ -28,7 +30,7 @@
 | 桌子 / 椅子 / 阳伞 / 花盆 / 长椅 / 展架等 | `zones[].furniture[].kind` 扩展白名单 |
 | S3b 导览站点 | `scenes[].tour.waypoints[]` |
 | `defaultYaw` / `fixedPitch` / `eyeHeight` / `followDistance` | `scenes[].camera.follow` |
-| logo 图片 / 字体 / 材质色 | `theme.brand.logoImage` / `theme.brand.fontFamily` / `theme.materials` |
+| logo 图片 / 字体 / 材质色 | `theme.brand.logoImage` / `theme.brand.logoUrl` / `theme.brand.fontFamily` / `theme.materials` |
 | S1c 持久状态初始值（灯默认打开 / 投影幕默认升起） | `zones[].interactables[].initial` |
 
 ## 1. 最小可用配置
@@ -159,6 +161,7 @@ if (!result.ok) {
 | `hexColor` | 6 位十六进制颜色，`#RRGGBB`，例如 `#c58a5a`。 |
 | `nullableHexColor` | `hexColor` 或显式 `null`；用于 `areas[].fill`，`null` 表示只作为定位区域、不绘制色块。 |
 | `nonEmptyString` | 非空字符串；只含空白的字符串视为空。 |
+| `safeUrl` | 长度 1..2048 的字符串。只接受 `http(s)` 绝对地址或相对路径（以 `/` 开头，或由 `[\w.-]+` 段组成）；拒绝控制字符 / 空白 / 引号 / 尖括号 / 反引号 / 反斜杠、协议相对地址 `//host`、非 http(s) scheme（`javascript:` / `data:` 等）以及 `.` / `..` 路径段。运行时 `theme.js` 使用同一份 `src/safeUrl.js` 规则。 |
 | `finiteNumber` | JS `number` 且 `Number.isFinite()` 为真；`NaN`、`Infinity`、数字字符串都不接受。 |
 
 数组字段：`scenes` 至少 1 项，每个 `zones` 至少 1 项，每个
@@ -194,14 +197,25 @@ if (!result.ok) {
 | `brand` | object | 是 | 品牌信息。 |
 | `brand.name` | `nonEmptyString` | 是 | 品牌名。 |
 | `brand.logoText` | `nonEmptyString` | 是 | Logo 文字（短文本）。 |
-| `brand.logoImage` | `nonEmptyString` | 可选 | Logo 图片路径 / URL；阶段 1 只占位，不加载资源。 |
-| `brand.fontFamily` | `nonEmptyString` | 可选 | 品牌字体名或字体栈；阶段 1 只占位。 |
+| `brand.logoImage` | `nonEmptyString` | 可选 | Logo 图片路径 / URL；旧字段，当前 UI 不消费。 |
+| `brand.logoUrl` | `safeUrl` | 可选 | Logo 图片路径；规则见类型表的 `safeUrl`（最多 2048 字符，拒绝 `javascript:` / `data:` 与 `..` 段）。S3a 用它渲染 UI 品牌徽标。 |
+| `brand.fontFamily` | `nonEmptyString` | 可选 | 品牌字体名或字体栈；当前只作为配置保留，不拼进 CSS。 |
 | `palette` | object | 是 | `{ accent, background, surface, text }`。 |
 | `palette.accent` | `hexColor` | 是 | 强调色。 |
 | `palette.background` | `hexColor` | 是 | 背景色。 |
 | `palette.surface` | `hexColor` | 是 | 卡片 / 表面色。 |
 | `palette.text` | `hexColor` | 是 | 正文色。 |
-| `materials` | object | 可选 | 自由命名的材质色板，键必须匹配 `id`，值为 `hexColor`。阶段 1 只占位，S1b/S3b 主题化再消费。 |
+| `materials` | object | 可选 | 自由命名的材质色板，键必须匹配 `id`，值为 `hexColor`。当前只作为配置保留。 |
+
+S3a 起 `brand.name` / `brand.logoText` / `brand.logoUrl` 与 `palette.*` 会在
+运行时被消费：palette 写成 `--f11-*` CSS 变量（UI 卡片、强调色、正文色），
+accent 同时驱动 LED、展位灯带、kiosk 屏、角色光环与寻路指示色。宿主可通过
+`space.setTheme(patch)` 局部更新 token，无需刷新页面。
+
+覆盖边界：`palette` 只覆盖 **UI 界面**（入口按钮、状态栏、按钮、卡片、徽标、
+时间面板、场景提示、电梯提示、房间状态、小地图标题等）与 `accent` 材质；
+**不覆盖** 3D 表面颜色（地板 / 墙面 / 家具本体由 `theme.materials` 与 builder
+控制），也不覆盖成功 / 警告 / 错误、联机在线状态等其余语义状态色。
 
 ### 3.4 `scenes[]`
 
@@ -334,6 +348,14 @@ S3b 导览路线。阶段 1 只校验结构，不校验可达性或视线；`way
 | `depth` | `finiteNumber` | 是 | 深，必须 > 0。 |
 | `height` | `finiteNumber` | 可选 | 高；若提供必须 > 0。 |
 | `color` | `hexColor` | 可选 | 覆盖默认颜色。 |
+| `rotation` | `finiteNumber` | 可选 | 绕 Y 轴旋转弧度，0 表示正面朝 +z。 |
+| `facing` | `1 \| -1` | 可选 | 朝向简写；`-1` 等价于 `rotation: 3.14159`（转 180°），`1` 等价于 0。`rotation` 存在时优先。 |
+| `text` | `nonEmptyString` | 可选 | 展位 / 海报 / 自助屏文案；按纯文本绘制，不解析 HTML。 |
+
+`build: 'zones'` 的区域由 [`src/builders/furniture.js`](../src/builders/furniture.js)
+的注册表生成：尺寸、位置、朝向、文案全部来自 JSON；未知 kind 在启动构建时
+抛错并指出 `zone <id> furniture[<index>]`。同色家具复用材质，最后由
+`zones.js` 按材质合并静态网格（花盆叶片单独用 InstancedMesh）。
 
 ### 3.13 `zones[].labels[]`
 
@@ -438,8 +460,9 @@ S3b 导览路线。阶段 1 只校验结构，不校验可达性或视线；`way
   不做静默降级，不会把未知版本当作 v1 读取。
 - v1 对未知字段是**严格**的：新增、删除、重命名字段或修改字段类型/含义都视为
   破坏性变更，必须提升 `schemaVersion`（例如 v2）。
-- 本轮在 v1 尚无消费者时补齐 S1b/S3b 字段；从外部开始消费 v1 之后，任何字段
-  变化都必须升 v2，不能做「同版本可选字段增量」。
+- 本轮在 v1 尚无消费者时补齐 S1b/S3b 字段；S3a 又补了 3 个**可选**家具字段
+  （`rotation` / `facing` / `text`）与可选 `brand.logoUrl`。这些字段缺省时行为
+  不变，现有 v1 配置无需修改；用到它们的配置需要配套的 S3a 读取器。
 - 新版本读取器若要兼容 v1，必须显式实现 v1→v2 的迁移或分别校验；不存在默认的
   向后兼容。旧读取器遇到新版本必须拒绝，而不是忽略不认识的部分。
 - 校验器常量 `SUPPORTED_SCHEMA_VERSION` 与本文档、示例保持一致；升级时三者
@@ -535,6 +558,24 @@ S3b 导览路线。阶段 1 只校验结构，不校验可达性或视线；`way
 ```
 
 完整内容以 `complete.json` 为准。
+
+[`config/examples/furniture-gallery.json`](examples/furniture-gallery.json) 是
+**仅用于测试 / 演示**的家具注册表样例：单场景 + 单 `build: "zones"` 区域，
+覆盖 `counter` / `fridge` / `bench` / `planter` / `table` / `chair` / `booth` /
+`poster` / `kiosk` / `rug` 等 kind。它没有登记到运行时 `sceneSources`，所以不会
+出现在页面场景切换里；`test/furniture.test.js` 直接读取它驱动构建器。
+
+**新增场景的完整步骤**（运行时场景来自代码内的登记表，不是自动扫描目录）：
+
+1. 新增 `config/scenes/<id>.json`（一个完整的 v1 空间配置）；
+2. 在 `src/layout.js` 的 `sceneSources` 登记该 JSON（顺序即 `sceneOrder`）；
+3. 若使用新的 `build` 类型才改 builder 分发，否则复用现有 `office` / `zones` /
+   `roof` / `floor2`；
+4. 重新运行 `npm run build:site` 并提交产物（服务端从同一份配置计算
+   `configHash`）。
+
+> 宿主通过 `createSpace(container, { config })` 注入任意配置尚未实现，属于后续
+> 切片；当前只读取上述编译期登记的场景。
 
 ## 7. 测试与扩展
 

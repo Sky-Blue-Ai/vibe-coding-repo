@@ -249,6 +249,26 @@ async function main() {
         await frames(8);
         await sleep(150);
 
+        // 主题切换回归：连续 20 次 setTheme 不应新建纹理 / 几何体，getTheme
+        // 必须返回副本。耗时也记录在报告里，用于解释 PR 中 0.3–0.7s 的来源。
+        const themeMemoryBefore = window.__f11Debug.debug();
+        const themeStart = performance.now();
+        let themeCopyOk = true;
+        const themeRounds = 20;
+        for (let round = 0; round < themeRounds; round++) {
+          const accent = round % 2 === 0 ? '#ff0066' : '#168673';
+          api.setTheme({ palette: { accent } });
+          const copy = api.getTheme();
+          copy.palette.accent = '#000000';
+          copy.brand.name = 'mutated-copy';
+          const again = api.getTheme();
+          if (again.palette.accent !== accent || again.brand.name === 'mutated-copy') themeCopyOk = false;
+        }
+        const themeElapsedMs = performance.now() - themeStart;
+        const themeMemoryAfter = window.__f11Debug.debug();
+        const themeMemoryStable = themeMemoryBefore.textures === themeMemoryAfter.textures
+          && themeMemoryBefore.geometries === themeMemoryAfter.geometries;
+
         const state = api.getState();
         const memory = window.__f11Debug.debug();
         const liveAtReady = window.__sdkLive();
@@ -285,6 +305,20 @@ async function main() {
           events: eventsBeforeDestroy,
           interactPayloads,
           eventsAfterWait,
+          theme: {
+            rounds: themeRounds,
+            elapsedMs: themeElapsedMs,
+            memoryStable: themeMemoryStable,
+            copyOk: themeCopyOk,
+            memoryBefore: {
+              textures: themeMemoryBefore.textures,
+              geometries: themeMemoryBefore.geometries,
+            },
+            memoryAfter: {
+              textures: themeMemoryAfter.textures,
+              geometries: themeMemoryAfter.geometries,
+            },
+          },
           destroyed,
           destroyedAgain,
           stateAfterDestroy,
@@ -327,6 +361,13 @@ async function main() {
       && typeof sample.state.peerCount === 'number'
       && !('peers' in sample.state)
       && typeof sample.state.onlineCount === 'number');
+    const themeOk = result.every(sample => sample.theme.memoryStable && sample.theme.copyOk);
+    const themeTimings = result.map(sample => sample.theme.elapsedMs);
+    const themeMs = {
+      min: Math.min(...themeTimings),
+      max: Math.max(...themeTimings),
+      avg: themeTimings.reduce((sum, value) => sum + value, 0) / themeTimings.length,
+    };
 
     const report = {
       url: appUrl,
@@ -339,6 +380,8 @@ async function main() {
         eventsOk,
         destroyOk,
         stateOk,
+        themeOk,
+        themeMs,
         first: result[0] && {
           memory: result[0].memory,
           liveAtReady: result[0].liveAtReady,
@@ -354,12 +397,13 @@ async function main() {
     console.log(JSON.stringify(report, null, 2));
     if (reportPath) await writeFile(reportPath, JSON.stringify(report, null, 2));
 
-    const ok = memoryStable.ok && liveStable.ok && destroyClean && eventsOk && destroyOk && stateOk;
+    const ok = memoryStable.ok && liveStable.ok && destroyClean && eventsOk && destroyOk && stateOk && themeOk;
+    console.error(`\n主题切换：每轮 20 次 setTheme，耗时 min ${themeMs.min.toFixed(1)}ms / avg ${themeMs.avg.toFixed(1)}ms / max ${themeMs.max.toFixed(1)}ms；textures/geometries 稳定=${themeOk}`);
     if (!ok) {
       console.error('\nFAIL: SDK 生命周期检查未通过');
       process.exitCode = 1;
     } else {
-      console.error(`\nOK: ${cycles} 次 createSpace/destroy 后 texture/geometry/buffer 稳定，事件、容器清理与 destroy 语义正确`);
+      console.error(`\nOK: ${cycles} 次 createSpace/destroy 后 texture/geometry/buffer 稳定，事件、容器清理、destroy 语义与主题切换正确`);
     }
   } finally {
     cdp?.close();

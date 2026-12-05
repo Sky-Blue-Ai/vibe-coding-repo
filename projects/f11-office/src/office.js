@@ -6,6 +6,7 @@ import { makeFinishes, registerFinishTextures } from './finishes.js';
 import { createCoffeeCycle, createProjectorToggle, createWaterCycle } from './props.js';
 import { mergeStaticMeshes } from './merge.js';
 import { zonesShared } from './zones.js';
+import { registerAccentMaterial } from './builders/theme.js';
 
 const material = (color, options) => new THREE.MeshStandardMaterial({ color, roughness: .82, ...options });
 const surfaces = {
@@ -20,7 +21,8 @@ const surfaces = {
   wood: material('#d7b49e', { roughness: .5 }), lightWood: material('#fff1df', { roughness: .5 }), navy: material('#263033', { roughness: .55 }),
   chair: material('#9cb0ac'), chrome: material('#9eaaaa', { metalness: .8, roughness: .27 }), seat: material('#b7a289'),
   white: material('#e9e3d5'), screenLight: material('#d4e3fb', { emissive: '#a5cfff', emissiveIntensity: .55, roughness: .32 }),
-  led: new THREE.MeshBasicMaterial({ color: '#ffe2a6', toneMapped: false }),
+  // LED 是主题 token 的关键材质之一：S3a 的 setTheme() 会直接改它的颜色。
+  led: registerAccentMaterial(new THREE.MeshBasicMaterial({ color: '#ffe2a6', toneMapped: false })),
   brick: material('#9a8168', { roughness: .75 }), soil: material('#342b23'),
   green: material('#456f47', { roughness: .52 }), leaf: material('#7f9a4b', { roughness: .58 }),
 };
@@ -900,7 +902,7 @@ export function buildOffice(scene) {
   return { seatingTargets: seating, building: buildBuilding(scene), interactables, features, decor };
 }
 
-export function buildAvatar(scene, { color = '#138d77', label } = {}) {
+export function buildAvatar(scene, { color = '#138d77', accent = color, label } = {}) {
   const root = new THREE.Group();
   const body = new THREE.Group();
   body.position.y = .21;
@@ -909,7 +911,8 @@ export function buildAvatar(scene, { color = '#138d77', label } = {}) {
   const jacket = material(color);
   const skin = material('#eac5a3');
   const hair = material('#263934');
-  const halo = new THREE.Mesh(new THREE.RingGeometry(.29, .33, 32), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
+  // 角色光环跟随主题 accent；外套颜色仍可表达联机时的访客身份色。
+  const halo = new THREE.Mesh(new THREE.RingGeometry(.29, .33, 32), new THREE.MeshBasicMaterial({ color: accent, side: THREE.DoubleSide }));
   halo.rotation.x = -Math.PI / 2;
   halo.position.y = .033;
   root.add(halo);
@@ -978,9 +981,9 @@ export function buildAvatar(scene, { color = '#138d77', label } = {}) {
     }
     root.removeFromParent();
   }
-  function setColor(color) {
+  function setColor(color, accentColor = accent) {
     jacket.color.set(color);
-    halo.material.color.set(color);
+    halo.material.color.set(accentColor);
   }
 
   return { root, body, legs, knees, arms, phase: 0, setColor, dispose };
