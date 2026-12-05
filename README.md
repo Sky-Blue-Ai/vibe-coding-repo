@@ -36,8 +36,11 @@
 │   ├── projects.json           # 项目实战卡片
 │   └── prompts.json            # Prompt 模板
 ├── projects/f11-office/        # 第一个接入项目的源码与 Colyseus 服务端
+│   ├── config/scenes/          # 场景数据（v1 JSON）：office / office-2f / rooftop
+│   ├── config/schema.md        # 空间配置 schema v1 契约与校验说明
 │   ├── src/                    # Three.js 场景、导航、多人联机客户端
-│   │   ├── layout.js           # 区域/碰撞/座位数据的唯一真源
+│   │   ├── layout.js           # 配置加载器 / 门面：校验 JSON 并派生旧具名导出
+│   │   ├── interact.js         # 互动校验纯函数；物件数据来自场景 JSON
 │   │   ├── zones.js            # 接待区、茶水间等新增区域的程序化几何
 │   │   ├── sdk/createSpace.js  # 可嵌入核心：创建 / 事件 / 销毁（S2a）
 │   │   └── ...
@@ -148,13 +151,56 @@ node scripts/headless-multi-scene.mjs --port 5216 --report /tmp/c3.json --screen
 
 > 两个脚本都必须使用**固定且空闲的端口**（默认 5204）：启动前会先探测端口，若被别的 worktree 占用会直接报错退出，而不会误连到别人的服务；此时用 `--port` 换一个空闲端口即可。脚本不会碰 5173/5180。服务端单测里还覆盖了白名单、2m 边界、动作校验与滑动窗口限流的纯函数（`test/interact.test.js`）；`test/interact-view.test.js` 覆盖灯 / 投影幕的幂等 setter、场景重建后的状态恢复与「在线 pulse 不乐观播放」的本地表现决策。
 
+### S1b：场景配置外置与配置哈希
+
+三个场景的区域 / 碰撞 / 座位 / 家具 / 互动物件 / 目的地 / 相机 / 小地图数据已经
+从 `src/layout.js` 搬到 `config/scenes/`：
+
+- `config/scenes/office.json`：1F（走廊主区域 + 接待区 + 茶水间）
+- `config/scenes/office-2f.json`：2F（共享大厅 + 会议室 + 休息区 + 茶水间）
+- `config/scenes/rooftop.json`：天台（甲板 + 观景 / 餐桌 / 入口定位区域）
+
+每份都是完整的 schema v1 空间配置（`schemaVersion: 1`），字段契约见
+`config/schema.md`，加载时用 `src/config/validator.js` 校验；非法配置会在
+`import` 阶段直接抛错，而不是带着半套坐标启动。`src/layout.js` 只负责加载、
+校验并把 v1 的数组字段适配回现有运行时形状，然后继续导出
+`scenes` / `sceneOrder` / `seatsById` / `desks` / `rooftopLayout` 等旧具名常量，
+所以 `office.js` / `roof.js` / `floor2.js` / `zones.js` 的几何逻辑与视觉不变。
+`src/interact.js` 的 `interactObjectsByScene` 同样从各场景的
+`zones[].interactables` 派生，`validateInteract` / `nextInteractState` /
+限流器等纯函数保持不变。
+
+**新增纯数据场景**：在 `config/scenes/` 加一份通过 v1 校验的 JSON，把文件登记到
+`src/layout.js` 的 `sceneSources`（顺序即 `sceneOrder`），并让场景 / 区域用
+`build: 'office' | 'floor2' | 'roof' | 'zones'` 指向现有几何构建器。
+导航、服务端场景白名单与出生点/座位/互动状态会按 `sceneOrder` 自动生成；
+如果新场景需要新的几何构建器，才需要改 `src/main.js` 的 builder 分发。
+
+**configHash**：加载器对合并后的配置做键排序 + FNV-1a 64 位稳定哈希
+（`configHash`，16 位十六进制），浏览器与 Node 结果一致。服务端把它写进房间
+schema 的初始 state（join ack 快照），客户端 join 时也会在 options 里带上；
+两边不一致时：
+
+- 服务端在 `onJoin` 直接以 `config-mismatch:client=…:server=…` 拒绝入房；
+- 客户端在 join 错误或初始 state 快照里发现 hash 不同，会停止联机并在状态栏
+  显示「配置版本不一致 · 客户端 … / 服务端 …，请刷新页面」，而不是静默用两套
+  坐标继续同步。
+
+服务端 `/health` 同时暴露 `{ ok, schemaVersion, configHash, scenes }`，便于确认
+静态前端与房间服务是否来自同一份 `config/scenes`。
+
+> 阶段 1 仍保留在代码侧的字段：电梯网络（`elevators`，只有 id / label，没有
+> 坐标，v1 schema 尚未覆盖）、灯的持久状态键（`nextInteractState` 按
+> `lights` / `screen` 固定映射）、以及各 builder 内部的材质 / 灯光 / 装饰细节。
+> `tour` / `theme` 等字段已经写入 JSON 并通过校验，但当前 UI 尚未消费。
+
 ### 测试
 
 ```bash
 npm test
 ```
 
-用 `node:test` 校验布局数据契约、`canWalk`/A* 寻路、每个座位至少一条可到达的 approach、接待区/茶水间可达性，以及小地图/寻路网格覆盖所有区域地面。场景相关测试还会校验：天台出生点与目的地可达、天台每个座位可从入口寻路到达、两套碰撞/座位互不污染、切回办公室后的 `canWalk` 采样与切换前逐点一致。互动同步测试覆盖物件白名单、动作校验、2m 距离边界、状态 reducer 与每客户端 4 次/秒的滑动窗口限流。多场景测试（`test/multi-scene.test.js`）另外覆盖：场景白名单、两个场景各自 24 个出生点可走且不重叠、按场景座位仲裁与占用键隔离、按场景互动状态分组、切换冷却与 peers 过滤。
+用 `node:test` 校验布局数据契约、`canWalk`/A* 寻路、每个座位至少一条可到达的 approach、接待区/茶水间可达性，以及小地图/寻路网格覆盖所有区域地面。场景相关测试还会校验：天台出生点与目的地可达、天台每个座位可从入口寻路到达、两套碰撞/座位互不污染、切回办公室后的 `canWalk` 采样与切换前逐点一致。互动同步测试覆盖物件白名单、动作校验、2m 距离边界、状态 reducer 与每客户端 4 次/秒的滑动窗口限流。多场景测试（`test/multi-scene.test.js`）另外覆盖：场景白名单、两个场景各自 24 个出生点可走且不重叠、按场景座位仲裁与占用键隔离、按场景互动状态分组、切换冷却与 peers 过滤。`test/config-scenes.test.js` 断言三份场景 JSON 能通过加载器校验、登记顺序正确，以及 `configHash` 对键顺序稳定、对内容变化敏感；`test/config.test.js` 继续覆盖 schema v1 的 65+ 非法 fixture 精确错误路径。
 
 ### 构建
 

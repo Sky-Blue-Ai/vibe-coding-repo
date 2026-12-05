@@ -2,31 +2,46 @@
 // 纯数据 / 纯函数，不依赖 three 或 DOM，客户端与服务端共用：
 // 客户端用它做本地距离判断，服务端用同一份中心点校验，
 // 避免两边各写一套 2m 边界后出现「本地能点、服务端拒绝」。
+//
+// 互动物件本身已经外置到 config/scenes/*.json 的 zones[].interactables；
+// 这里只把它按场景整理成运行时查询表，并保留校验 / 限流等纯函数。
+
+import { sceneOrder, scenes } from './layout.js';
 
 export const interactionRadius = 2.0;
 // 每客户端滑动窗口限流：1 秒内最多 4 次互动。
 export const interactionRate = { max: 4, windowMs: 1000 };
 
-// center 是物件在办公室平面上的中心（x, z），与 office.js 里各组的位置一致。
-// kind = 'state' 的物件有持久状态，加入房间时要同步；'pulse' 只广播一次性动画。
-export const interactObjects = {
-  coffee: { label: '咖啡机', center: [3.9, 5.58], kind: 'pulse', actions: ['start'] },
-  water: { label: '饮水机', center: [-2.7, 5.6], kind: 'pulse', actions: ['start'] },
-  lights: { label: '灯开关', center: [4.5, 5.79], kind: 'state', actions: ['toggle'] },
-  screen: { label: '投影幕', center: [-2.23, -2.95], kind: 'state', actions: ['toggle'] },
-};
-export const interactObjectOrder = Object.keys(interactObjects);
+// 把 v1 的 interactable 适配成运行时对象。center / kind / actions 与旧常量同形；
+// radius 若在配置里显式给出就保留，供 validateInteract 使用。
+function interactObjectOf(item) {
+  const object = {
+    label: item.label,
+    center: item.center,
+    kind: item.kind,
+    actions: item.actions,
+  };
+  if (item.radius !== undefined) object.radius = item.radius;
+  return object;
+}
 
 // 互动按场景分组：坐标、距离、动作都只对玩家当前场景生效。
 // 天台目前没有可互动物件，保留空表，避免误用办公室坐标操作天台。
 // C4：2F 只有一盏灯开关（电梯是客户端场景切换入口，不走 interact 协议）。
-export const interactObjectsByScene = {
-  office: interactObjects,
-  'office-2f': {
-    lights: { label: '2F 灯开关', center: [-2.66, -1.4], kind: 'state', actions: ['toggle'] },
-  },
-  rooftop: {},
-};
+export const interactObjectsByScene = Object.fromEntries(
+  sceneOrder.map(sceneId => [
+    sceneId,
+    Object.fromEntries(
+      (scenes[sceneId]?.zones ?? [])
+        .flatMap(zone => zone.interactables ?? [])
+        .map(item => [item.id, interactObjectOf(item)]),
+    ),
+  ]),
+);
+
+// 兼容旧接口：办公室互动白名单与顺序由配置派生。
+export const interactObjects = interactObjectsByScene.office ?? {};
+export const interactObjectOrder = Object.keys(interactObjects);
 
 export function interactObjectsFor(sceneId = 'office') {
   return interactObjectsByScene[sceneId] ?? {};
@@ -50,7 +65,9 @@ export function validateInteract({ sceneId = 'office', objectId, action, x, z, r
   if (!object.actions.includes(action)) return { ok: false, reason: 'invalid-action' };
   if (!Number.isFinite(x) || !Number.isFinite(z)) return { ok: false, reason: 'invalid-pose' };
   const [centerX, centerZ] = object.center;
-  if (Math.hypot(x - centerX, z - centerZ) > radius) return { ok: false, reason: 'too-far' };
+  // 配置可覆盖单物件半径；缺省沿用调用方半径（当前实现 2 米）。
+  const limit = object.radius ?? radius;
+  if (Math.hypot(x - centerX, z - centerZ) > limit) return { ok: false, reason: 'too-far' };
   return { ok: true, object };
 }
 

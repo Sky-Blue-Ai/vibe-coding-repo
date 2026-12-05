@@ -1,0 +1,721 @@
+{
+  "schemaVersion": 1,
+  "space": {
+    "id": "f11-office",
+    "label": "F11 办公室",
+    "defaultScene": "rooftop",
+    "theme": {
+      "brand": {
+        "name": "Vibe Coding",
+        "logoText": "VIBE",
+        "logoImage": "office-sky.jpg",
+        "fontFamily": "PingFang SC"
+      },
+      "palette": {
+        "accent": "#c58a5a",
+        "background": "#eef3ed",
+        "surface": "#f7f4ec",
+        "text": "#24302f"
+      },
+      "materials": {
+        "wood": "#c09163",
+        "wood_dark": "#8f6b45",
+        "metal": "#4c575a",
+        "fabric": "#7f9187",
+        "stone": "#c8c0b2",
+        "glass": "#cfe4e6",
+        "plant": "#5c7e50"
+      }
+    }
+  },
+  "scenes": [
+    {
+      "id": "rooftop",
+      "label": "天台",
+      "floorLabel": "天台",
+      "mapTitle": "天台小地图",
+      "spawn": [
+        2.8,
+        2.7
+      ],
+      "spawnYaw": 3.141592653589793,
+      "build": "roof",
+      "camera": {
+        "floor": [
+          [
+            -8,
+            -5.5
+          ],
+          [
+            8,
+            -5.5
+          ],
+          [
+            8,
+            5.5
+          ],
+          [
+            -8,
+            5.5
+          ]
+        ],
+        "overview": {
+          "target": [
+            0,
+            0,
+            0
+          ],
+          "position": [
+            0,
+            26,
+            17
+          ]
+        },
+        "follow": {
+          "yaw": 3.141592653589793,
+          "pitch": -0.25,
+          "eyeHeight": 1.65,
+          "followDistance": 2.5
+        }
+      },
+      "destinations": [
+        {
+          "id": "entry",
+          "point": [
+            2.8,
+            2.7
+          ],
+          "label": "天台入口"
+        },
+        {
+          "id": "tables",
+          "point": [
+            0,
+            0.2
+          ],
+          "label": "露台餐桌"
+        },
+        {
+          "id": "view",
+          "point": [
+            0,
+            -3.1
+          ],
+          "label": "城市观景台"
+        }
+      ],
+      "tour": {
+        "waypoints": [
+          {
+            "id": "entry",
+            "point": [
+              2.8,
+              2.7
+            ],
+            "label": "天台入口",
+            "yaw": 3.1416,
+            "dwell": 4
+          },
+          {
+            "id": "tables",
+            "point": [
+              0,
+              0.2
+            ],
+            "label": "露台餐桌",
+            "yaw": 0,
+            "dwell": 4
+          },
+          {
+            "id": "view",
+            "point": [
+              0,
+              -3.1
+            ],
+            "label": "城市观景台",
+            "yaw": 0,
+            "dwell": 5
+          }
+        ]
+      },
+      "zones": [
+        {
+          "id": "rooftop",
+          "label": "天台 / 露台",
+          "build": "roof",
+          "boundary": "exterior",
+          "floor": [
+            [
+              -8,
+              -5.5
+            ],
+            [
+              8,
+              -5.5
+            ],
+            [
+              8,
+              5.5
+            ],
+            [
+              -8,
+              5.5
+            ]
+          ],
+          "walls": [
+            [
+              [
+                -8,
+                -5.5
+              ],
+              [
+                8,
+                -5.5
+              ]
+            ],
+            [
+              [
+                8,
+                -5.5
+              ],
+              [
+                8,
+                5.5
+              ]
+            ],
+            [
+              [
+                8,
+                5.5
+              ],
+              [
+                -8,
+                5.5
+              ]
+            ],
+            [
+              [
+                -8,
+                5.5
+              ],
+              [
+                -8,
+                -5.5
+              ]
+            ]
+          ],
+          "areas": [
+            {
+              "id": "roof-deck",
+              "polygon": [
+                [
+                  -7.2,
+                  -4.9
+                ],
+                [
+                  7.2,
+                  -4.9
+                ],
+                [
+                  7.2,
+                  3.2
+                ],
+                [
+                  -7.2,
+                  3.2
+                ]
+              ],
+              "fill": "#b9a07c"
+            },
+            {
+              "id": "roof-view",
+              "polygon": [
+                [
+                  -7.5,
+                  -4.9
+                ],
+                [
+                  7.5,
+                  -4.9
+                ],
+                [
+                  7.5,
+                  -1.7
+                ],
+                [
+                  -7.5,
+                  -1.7
+                ]
+              ],
+              "fill": null,
+              "label": "城市观景台"
+            },
+            {
+              "id": "roof-tables",
+              "polygon": [
+                [
+                  -7.5,
+                  -1.7
+                ],
+                [
+                  7.5,
+                  -1.7
+                ],
+                [
+                  7.5,
+                  2.6
+                ],
+                [
+                  -7.5,
+                  2.6
+                ]
+              ],
+              "fill": null,
+              "label": "露台餐桌"
+            },
+            {
+              "id": "roof-entry",
+              "polygon": [
+                [
+                  -7.5,
+                  2.6
+                ],
+                [
+                  7.5,
+                  2.6
+                ],
+                [
+                  7.5,
+                  4.9
+                ],
+                [
+                  -7.5,
+                  4.9
+                ]
+              ],
+              "fill": null,
+              "label": "天台入口"
+            }
+          ],
+          "obstacles": [
+            {
+              "x": 0,
+              "z": 4.95,
+              "width": 3,
+              "depth": 1,
+              "id": "stair"
+            },
+            {
+              "x": -3.55,
+              "z": 0.2,
+              "width": 1.6,
+              "depth": 0.9
+            },
+            {
+              "x": 3.55,
+              "z": 0.2,
+              "width": 1.6,
+              "depth": 0.9
+            },
+            {
+              "x": -3.55,
+              "z": -1,
+              "width": 0.55,
+              "depth": 0.55
+            },
+            {
+              "x": -3.55,
+              "z": 1.4,
+              "width": 0.55,
+              "depth": 0.55
+            },
+            {
+              "x": -4.9,
+              "z": 0.2,
+              "width": 0.55,
+              "depth": 0.55
+            },
+            {
+              "x": -2.1999999999999997,
+              "z": 0.2,
+              "width": 0.55,
+              "depth": 0.55
+            },
+            {
+              "x": 3.55,
+              "z": -1,
+              "width": 0.55,
+              "depth": 0.55
+            },
+            {
+              "x": 3.55,
+              "z": 1.4,
+              "width": 0.55,
+              "depth": 0.55
+            },
+            {
+              "x": 2.1999999999999997,
+              "z": 0.2,
+              "width": 0.55,
+              "depth": 0.55
+            },
+            {
+              "x": 4.9,
+              "z": 0.2,
+              "width": 0.55,
+              "depth": 0.55
+            },
+            {
+              "x": 0,
+              "z": -4.15,
+              "width": 2.6,
+              "depth": 0.6
+            },
+            {
+              "x": -6.9,
+              "z": -4.5,
+              "width": 0.9,
+              "depth": 0.9
+            },
+            {
+              "x": 6.9,
+              "z": -4.5,
+              "width": 0.9,
+              "depth": 0.9
+            },
+            {
+              "x": -6.9,
+              "z": 4.5,
+              "width": 0.9,
+              "depth": 0.9
+            },
+            {
+              "x": 6.9,
+              "z": 4.5,
+              "width": 0.9,
+              "depth": 0.9
+            },
+            {
+              "x": -7.05,
+              "z": 3.55,
+              "width": 0.12,
+              "depth": 0.12,
+              "id": "pole-w"
+            },
+            {
+              "x": 7.05,
+              "z": 3.55,
+              "width": 0.12,
+              "depth": 0.12,
+              "id": "pole-e"
+            }
+          ],
+          "seats": [
+            {
+              "id": "roof-n-0",
+              "x": -3.55,
+              "z": -1,
+              "facing": 1,
+              "label": "露台餐椅",
+              "height": 0.48,
+              "style": "patio"
+            },
+            {
+              "id": "roof-s-0",
+              "x": -3.55,
+              "z": 1.4,
+              "facing": -1,
+              "label": "露台餐椅",
+              "height": 0.48,
+              "style": "patio"
+            },
+            {
+              "id": "roof-w-0",
+              "x": -4.9,
+              "z": 0.2,
+              "facing": 1,
+              "axis": "x",
+              "label": "露台餐椅",
+              "height": 0.48,
+              "style": "patio"
+            },
+            {
+              "id": "roof-e-0",
+              "x": -2.1999999999999997,
+              "z": 0.2,
+              "facing": -1,
+              "axis": "x",
+              "label": "露台餐椅",
+              "height": 0.48,
+              "style": "patio"
+            },
+            {
+              "id": "roof-n-1",
+              "x": 3.55,
+              "z": -1,
+              "facing": 1,
+              "label": "露台餐椅",
+              "height": 0.48,
+              "style": "patio"
+            },
+            {
+              "id": "roof-s-1",
+              "x": 3.55,
+              "z": 1.4,
+              "facing": -1,
+              "label": "露台餐椅",
+              "height": 0.48,
+              "style": "patio"
+            },
+            {
+              "id": "roof-w-1",
+              "x": 2.1999999999999997,
+              "z": 0.2,
+              "facing": 1,
+              "axis": "x",
+              "label": "露台餐椅",
+              "height": 0.48,
+              "style": "patio"
+            },
+            {
+              "id": "roof-e-1",
+              "x": 4.9,
+              "z": 0.2,
+              "facing": -1,
+              "axis": "x",
+              "label": "露台餐椅",
+              "height": 0.48,
+              "style": "patio"
+            },
+            {
+              "id": "roof-bench",
+              "x": 0,
+              "z": -4.15,
+              "facing": 1,
+              "label": "天台长椅",
+              "height": 0.5,
+              "style": "bench"
+            }
+          ],
+          "furniture": [
+            {
+              "kind": "table",
+              "x": -3.55,
+              "z": 0.2,
+              "width": 1.6,
+              "depth": 0.9,
+              "height": 0.74,
+              "color": "#a8794f"
+            },
+            {
+              "kind": "table",
+              "x": 3.55,
+              "z": 0.2,
+              "width": 1.6,
+              "depth": 0.9,
+              "height": 0.74,
+              "color": "#a8794f"
+            },
+            {
+              "kind": "umbrella",
+              "x": -3.55,
+              "z": 0.2,
+              "width": 2.4,
+              "depth": 2.4,
+              "height": 2.9,
+              "color": "#e7d7b8"
+            },
+            {
+              "kind": "umbrella",
+              "x": 3.55,
+              "z": 0.2,
+              "width": 2.4,
+              "depth": 2.4,
+              "height": 2.9,
+              "color": "#e7d7b8"
+            },
+            {
+              "kind": "bench",
+              "x": 0,
+              "z": -4.15,
+              "width": 2.6,
+              "depth": 0.6,
+              "height": 0.5,
+              "color": "#8a6a4c"
+            },
+            {
+              "kind": "planter",
+              "x": -6.9,
+              "z": -4.5,
+              "width": 0.9,
+              "depth": 0.9,
+              "height": 0.56,
+              "color": "#456f47"
+            },
+            {
+              "kind": "planter",
+              "x": 6.9,
+              "z": -4.5,
+              "width": 0.9,
+              "depth": 0.9,
+              "height": 0.56,
+              "color": "#456f47"
+            },
+            {
+              "kind": "planter",
+              "x": -6.9,
+              "z": 4.5,
+              "width": 0.9,
+              "depth": 0.9,
+              "height": 0.56,
+              "color": "#456f47"
+            },
+            {
+              "kind": "planter",
+              "x": 6.9,
+              "z": 4.5,
+              "width": 0.9,
+              "depth": 0.9,
+              "height": 0.56,
+              "color": "#456f47"
+            }
+          ],
+          "labels": [],
+          "interactables": [],
+          "map": {
+            "fill": "#ded0b6",
+            "stroke": "#b29a76"
+          },
+          "mapFurniture": [
+            {
+              "x": 0,
+              "z": 4.95,
+              "width": 3,
+              "depth": 1,
+              "color": "#8c7a63"
+            },
+            {
+              "x": -3.55,
+              "z": 0.2,
+              "width": 1.6,
+              "depth": 0.9,
+              "color": "#a8794f"
+            },
+            {
+              "x": 3.55,
+              "z": 0.2,
+              "width": 1.6,
+              "depth": 0.9,
+              "color": "#a8794f"
+            },
+            {
+              "x": -3.55,
+              "z": -1,
+              "width": 0.55,
+              "depth": 0.55,
+              "color": "#7b8b7d"
+            },
+            {
+              "x": -3.55,
+              "z": 1.4,
+              "width": 0.55,
+              "depth": 0.55,
+              "color": "#7b8b7d"
+            },
+            {
+              "x": -4.9,
+              "z": 0.2,
+              "width": 0.55,
+              "depth": 0.55,
+              "color": "#7b8b7d"
+            },
+            {
+              "x": -2.1999999999999997,
+              "z": 0.2,
+              "width": 0.55,
+              "depth": 0.55,
+              "color": "#7b8b7d"
+            },
+            {
+              "x": 3.55,
+              "z": -1,
+              "width": 0.55,
+              "depth": 0.55,
+              "color": "#7b8b7d"
+            },
+            {
+              "x": 3.55,
+              "z": 1.4,
+              "width": 0.55,
+              "depth": 0.55,
+              "color": "#7b8b7d"
+            },
+            {
+              "x": 2.1999999999999997,
+              "z": 0.2,
+              "width": 0.55,
+              "depth": 0.55,
+              "color": "#7b8b7d"
+            },
+            {
+              "x": 4.9,
+              "z": 0.2,
+              "width": 0.55,
+              "depth": 0.55,
+              "color": "#7b8b7d"
+            },
+            {
+              "x": 0,
+              "z": -4.15,
+              "width": 2.6,
+              "depth": 0.6,
+              "color": "#8a6a4c"
+            },
+            {
+              "x": -6.9,
+              "z": -4.5,
+              "width": 0.9,
+              "depth": 0.9,
+              "color": "#456f47"
+            },
+            {
+              "x": 6.9,
+              "z": -4.5,
+              "width": 0.9,
+              "depth": 0.9,
+              "color": "#456f47"
+            },
+            {
+              "x": -6.9,
+              "z": 4.5,
+              "width": 0.9,
+              "depth": 0.9,
+              "color": "#456f47"
+            },
+            {
+              "x": 6.9,
+              "z": 4.5,
+              "width": 0.9,
+              "depth": 0.9,
+              "color": "#456f47"
+            },
+            {
+              "x": -7.05,
+              "z": 3.55,
+              "width": 0.12,
+              "depth": 0.12,
+              "color": "#6d7a7b"
+            },
+            {
+              "x": 7.05,
+              "z": 3.55,
+              "width": 0.12,
+              "depth": 0.12,
+              "color": "#6d7a7b"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
