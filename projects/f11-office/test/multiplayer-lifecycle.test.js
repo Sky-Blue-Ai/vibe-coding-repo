@@ -67,7 +67,7 @@ test('config mismatch cleans up room listeners and stop() still performs first c
     // join 成功 → 注册 6 个监听 → 初始 state 校验失败 → 同一条清理路径。
     assert.equal(room.listenerCount(), 0, 'mismatch 后 room listeners 必须为 0');
     assert.equal(room.leaveCalls, 1, 'mismatch 清理必须主动 leave');
-    assert.ok(statuses.some(text => text.includes('配置版本不一致')), 'status 必须可读');
+    assert.ok(statuses.some(text => text.includes('客户端/服务端版本不一致')), 'status 必须可读');
 
     // stopped 已由 mismatch 置位，但 disposal 尚未执行：第一次 stop() 仍须清理并返回 true。
     assert.equal(network.stop(), true, 'mismatch 后第一次 stop() 不能直接返回 false');

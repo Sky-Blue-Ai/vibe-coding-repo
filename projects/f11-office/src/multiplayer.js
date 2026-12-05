@@ -120,9 +120,9 @@ export function connectOffice(name, {
       return '客户端版本过旧 · 缺少场景配置/构建版本，请刷新页面或更新客户端';
     }
     if (detail.includes(VERSION_REASONS.buildMismatch)) {
-      return `客户端/服务端版本不一致 · 客户端 ${buildVersion}，请刷新页面或更新客户端`;
+      return `客户端/服务端版本不一致 · 构建版本 客户端 ${buildVersion}，请刷新页面或更新客户端`;
     }
-    return `配置版本不一致 · 客户端 ${configHash}，请刷新页面`;
+    return `客户端/服务端版本不一致 · 场景配置指纹不同（客户端 ${configHash}），请刷新页面或更新客户端`;
   }
 
   function handleFailure(prefix) {
@@ -165,8 +165,8 @@ export function connectOffice(name, {
           const detail = { client: configHash, server: serverHash, clientBuild: buildVersion, serverBuild };
           rejectVersion(
             serverBuild && serverBuild !== buildVersion
-              ? `客户端/服务端版本不一致 · 客户端 ${buildVersion} / 服务端 ${serverBuild}，请刷新页面或更新`
-              : `配置版本不一致 · 客户端 ${configHash} / 服务端 ${serverHash}，请刷新页面`,
+              ? `客户端/服务端版本不一致 · 构建版本 客户端 ${buildVersion} / 服务端 ${serverBuild}，请刷新页面或更新`
+              : `客户端/服务端版本不一致 · 场景配置 客户端 ${configHash} / 服务端 ${serverHash}，请刷新页面或更新`,
             detail,
           );
           return;

@@ -186,8 +186,8 @@ node scripts/headless-multi-scene.mjs --port 5216 --report /tmp/c3.json --screen
   `config-hash-required` / `build-version-required`；不一致返回
   `config-mismatch:client=…:server=…` / `build-mismatch:…`，直接拒绝入房。
 - 客户端在 join 错误或初始 state 快照里发现任一不同，会停止联机并在状态栏
-  显示「配置版本不一致 · 请刷新页面」或「客户端/服务端版本不一致 · 请刷新页面
-  或更新」，而不是静默用两套坐标 / 两套代码继续同步。
+  显示「客户端/服务端版本不一致 · 场景配置 / 构建版本 …，请刷新页面或更新」，
+  而不是静默用两套坐标 / 两套代码继续同步。
 - `/health` 暴露 `{ ok, schemaVersion, configHash, buildVersion, scenes }`；
   集成脚本 / headless 先从 `/health` 读取两个字段再 join（见
   `scripts/server-version.mjs`）。
