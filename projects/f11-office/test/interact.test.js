@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createInteractRateLimiter, defaultInteractState, interactAction, interactObjectOrder,
-  interactObjects, interactionRadius, nextInteractState, validateInteract,
+  interactObjects, interactionRadius, interactRadiusOf, nextInteractState,
+  validateInteract, withinInteractRange,
 } from '../src/interact.js';
 
 // B4：服务端 interact 校验（白名单 / 动作 / 距离 / 限流）都是纯函数，
@@ -53,6 +54,33 @@ test('distance check is inclusive at 2m and uses the shared center', () => {
   assert.equal(at(1.2).ok, true);
   // 远的不是「世界原点」，而是物件中心：入口附近操作咖啡机必须被拒。
   assert.equal(validateInteract({ objectId: 'coffee', action: 'start', x: 0, z: 0 }).reason, 'too-far');
+});
+
+test('per-object radius from config overrides the 2m default on client and server', () => {
+  const lights = interactObjects.lights;
+  const [centerX, centerZ] = lights.center;
+  const original = lights.radius;
+  // 模拟一份 radius 非 2 的配置：客户端 aim() 与服务端 validateInteract()
+  // 都通过 interactRadiusOf / withinInteractRange 读取同一个值。
+  lights.radius = 1.25;
+  try {
+    assert.equal(interactRadiusOf(lights), 1.25);
+    assert.equal(withinInteractRange(lights, centerX + 1.25, centerZ), true, 'exactly 1.25m');
+    assert.equal(withinInteractRange(lights, centerX + 1.26, centerZ), false);
+    assert.equal(
+      validateInteract({ objectId: 'lights', action: 'toggle', x: centerX + 1.25, z: centerZ }).ok,
+      true,
+    );
+    assert.equal(
+      validateInteract({ objectId: 'lights', action: 'toggle', x: centerX + 1.26, z: centerZ }).reason,
+      'too-far',
+    );
+  } finally {
+    if (original === undefined) delete lights.radius;
+    else lights.radius = original;
+  }
+  // 没有配置 radius 的物件仍回退到全局 2m（电梯等代码侧目标）。
+  assert.equal(interactRadiusOf({ center: [centerX, centerZ] }, interactionRadius), interactionRadius);
 });
 
 test('nextInteractState toggles persistent objects only', () => {

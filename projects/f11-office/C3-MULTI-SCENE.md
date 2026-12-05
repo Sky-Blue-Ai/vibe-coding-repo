@@ -24,8 +24,10 @@ number, name, sceneId, x, z, heading, seatId
 ```
 
 - `sceneId` 为玩家当前场景；坐标始终是场景本地坐标，不做跨场景世界坐标映射。
-- `join` options：`{ name, sceneId }`。`sceneId` 用 `sceneOrder` 白名单校验，
-  未知值回落 `office`。
+- `join` options：`{ name, sceneId, configHash, buildVersion }`。`sceneId` 用
+  `sceneOrder` 白名单校验，未知值回落 `office`；`configHash` / `buildVersion`
+  必须与 `/health` 暴露的服务端值一致，缺失或不同会被拒绝（详见 README 的
+  S1b 一节）。
 
 ### 房间状态
 

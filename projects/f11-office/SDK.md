@@ -68,14 +68,32 @@ DEV 构建只暴露一个 `window.__f11Debug` 对象（场景 / 灯光 / 测试�
 ## 验证
 
 ```sh
-npm test                   # 56 项纯逻辑测试
+npm test                   # 纯逻辑测试（含配置 golden、版本闸门、网络清理）
 npm run test:leak          # 场景切换 5 次资源稳定（需本机 Chrome）
 npm run test:sdk           # 同页 createSpace → destroy 10 次 + 事件/幂等检查
 npm run test:sdk-events    # 联机 ready/join/peers/interact/sceneChange/status
 ```
 
+## 配置与代码边界（S1b）
+
+场景数据在 `config/scenes/*.json`，builder 只负责外观：
+
+| 内容 | 来源 |
+| --- | --- |
+| 区域 / 碰撞 / 座位 / 家具 / 目的地 / 相机 / `spawn` | 配置 JSON |
+| `zones[].build` | 配置 JSON（必填，无回退） |
+| `interactable.center` / `radius` | 配置 JSON；builder 按 center 摆放，客户端与服务端共用 radius |
+| 电梯网络 `elevators` | 代码（v1 尚无电梯坐标） |
+| 灯 / 投影幕持久状态键 | 代码（`lights` / `screen`） |
+| builder 材质 / 灯光 / 装饰 | 代码（本阶段不数据化） |
+| `space` 元数据 | 配置（合并时取第一份 office） |
+| `spawn` 与 `destinations.entry` | 配置；加载时断言两者一致 |
+
+`configHash` 只覆盖 JSON；`buildVersion`（`package.json` version）覆盖代码。
+两者由 `/health` 和 join ack 暴露，服务端 join 时强制要求并校验，宿主不需要
+自行处理版本比较；不一致时 SDK 通过 `status` 事件给出可读提示，单机场景仍可运行。
+
 ## 本切片不做
 
-- 配置外置（S1b）：场景数据仍走现有 `layout.js` / `office.js` / `roof.js` / `floor2.js`。
 - iframe / postMessage（S2c）。
 - `setTheme` / `teleport` 等宿主命令（S2b）。

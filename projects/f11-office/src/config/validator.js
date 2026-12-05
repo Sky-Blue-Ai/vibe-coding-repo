@@ -720,12 +720,11 @@ function validateZone(zone, path, sceneIds, errors) {
   registerUnique(sceneIds.zoneIds, id, `${path}.id`, 'zone', errors);
   stringField(zone, 'label', path, errors);
 
-  // zone.build 决定这一块几何由哪个构建器生成；缺省时消费方回退到 scene.build。
-  if (Object.hasOwn(zone, 'build')) {
-    const build = zone.build;
-    if (typeof build !== 'string' || !BUILDS.includes(build)) {
-      error(errors, `${path}.build`, `build must be one of ${BUILDS.join(', ')}, got ${describe(build)}`);
-    }
+  // zone.build 决定这一块几何由哪个构建器生成。schema v1 要求显式声明：
+  // 多 builder 场景（office 主区域 + zones 附属区域）不再靠缺省 / 顺序回退。
+  const build = stringField(zone, 'build', path, errors);
+  if (build !== null && !BUILDS.includes(build)) {
+    error(errors, `${path}.build`, `build must be one of ${BUILDS.join(', ')}, got ${describe(build)}`);
   }
 
   const boundary = stringField(zone, 'boundary', path, errors);

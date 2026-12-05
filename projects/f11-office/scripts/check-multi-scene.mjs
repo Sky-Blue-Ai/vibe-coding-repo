@@ -22,6 +22,7 @@ import {
   scenePlayers, scenes, seatApproaches, seatsIn,
 } from '../src/layout.js';
 import { canWalkInScene, spawnFallbacks, spawnCandidates } from '../src/roomRules.js';
+import { fetchServerVersion } from './server-version.mjs';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -113,10 +114,10 @@ function collectMessages(room, type, duration) {
   });
 }
 
-async function join(client, name, sceneId) {
+async function join(client, name, sceneId, version) {
   const room = await waitFor(async () => {
     try {
-      return await client.join('office', { name, sceneId });
+      return await client.join('office', { name, sceneId, ...version });
     } catch {
       return false;
     }
@@ -150,6 +151,7 @@ function assert(condition, message) {
 async function main() {
   await assertPortFree(port);
   const server = await startServer();
+  const version = await fetchServerVersion(baseUrl);
   const rooms = [];
   const report = {
     url: serverUrl,
@@ -163,9 +165,9 @@ async function main() {
   try {
     const clientA = new Client(serverUrl);
     const clientB = new Client(serverUrl);
-    const a = await join(clientA, '场景探针 A', 'office');
+    const a = await join(clientA, '场景探针 A', 'office', version);
     rooms.push(a);
-    const b = await join(clientB, '场景探针 B', 'rooftop');
+    const b = await join(clientB, '场景探针 B', 'rooftop', version);
     rooms.push(b);
     // 广播也会发给非发起者；注册空处理器避免 SDK 的未注册警告。
     b.onMessage('scene-changed', () => {});
@@ -331,7 +333,7 @@ async function main() {
 
     // A 原办公室座位已释放：新客户端 C 加入办公室后可坐下。
     const clientC = new Client(serverUrl);
-    const c = await join(clientC, '场景探针 C', 'office');
+    const c = await join(clientC, '场景探针 C', 'office', version);
     rooms.push(c);
     c.onMessage('scene-changed', () => {});
     const sessionC = c.sessionId;
@@ -385,7 +387,7 @@ async function main() {
 
     // ── 7. C4 二层：跨楼层隔离、电梯切换与 2F 座位 ─────────────
     const clientD = new Client(serverUrl);
-    const d = await join(clientD, '楼层探针 D', 'office-2f');
+    const d = await join(clientD, '楼层探针 D', 'office-2f', version);
     rooms.push(d);
     d.onMessage('scene-changed', () => {});
     const sessionD = d.sessionId;
@@ -474,7 +476,7 @@ async function main() {
 
     // 原 1F 座位已释放：新客户端 E 加入办公室后可以坐下。
     const clientE = new Client(serverUrl);
-    const e = await join(clientE, '楼层探针 E', 'office');
+    const e = await join(clientE, '楼层探针 E', 'office', version);
     rooms.push(e);
     e.onMessage('scene-changed', () => {});
     const sessionE = e.sessionId;

@@ -38,6 +38,7 @@
         {
           "id": "lobby",
           "label": "大厅",
+          "build": "zones",
           "boundary": "exterior",
           "floor": [[-4, -3], [4, -3], [4, 3], [-4, 3]],
           "walls": [

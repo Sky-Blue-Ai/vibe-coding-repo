@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { floorTwoLayout, scenes } from './layout.js';
+import { interactObjectsFor } from './interact.js';
 import { mergeStaticMeshes } from './merge.js';
 
 // 二层办公室的程序化几何体（C4）。布局 / 碰撞 / 座位 / 小地图全部来自
@@ -509,7 +510,12 @@ export function buildFloor2(scene) {
     return feature;
   }
   const elevatorFeature = interactive(elevator(scene, { ...layout.elevator, floorLabel: '2F' }), 'elevator');
-  const lightSwitch = interactive(wallSwitch(scene, { x: -2.66, z: -1.4 }), 'lights');
+  // 灯开关位置只从 config/scenes/office-2f.json 读取，不在 builder 里复制坐标。
+  const lightCenter = interactObjectsFor('office-2f').lights?.center;
+  if (!lightCenter) throw new Error('office-2f 场景缺少互动物件 lights 的配置');
+  const lightSwitch = interactive(
+    wallSwitch(scene, { x: lightCenter[0], z: lightCenter[1] }), 'lights',
+  );
 
   // 二层自己的暖光；随灯开关一起明暗。挂在 building 下，切换场景随 world 释放。
   const lamps = [];

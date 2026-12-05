@@ -15,6 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@colyseus/sdk';
 import { destinations } from '../src/layout.js';
+import { fetchServerVersion } from './server-version.mjs';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -109,10 +110,10 @@ function collectMessages(room, type, duration) {
   });
 }
 
-async function join(client, name) {
+async function join(client, name, version) {
   const room = await waitFor(async () => {
     try {
-      return await client.join('office', { name });
+      return await client.join('office', { name, ...version });
     } catch {
       return false;
     }
@@ -124,13 +125,14 @@ async function join(client, name) {
 async function main() {
   await assertPortFree(port);
   const server = await startServer();
+  const version = await fetchServerVersion(baseUrl);
   let a, b, a2;
-  const report = { url: serverUrl, latencies: {}, denials: {}, rateLimit: {}, refresh: {} };
+  const report = { url: serverUrl, version, latencies: {}, denials: {}, rateLimit: {}, refresh: {} };
   try {
     const clientA = new Client(serverUrl);
     const clientB = new Client(serverUrl);
-    a = await join(clientA, '同步探针 A');
-    b = await join(clientB, '同步探针 B');
+    a = await join(clientA, '同步探针 A', version);
+    b = await join(clientB, '同步探针 B', version);
     const sessionA = a.sessionId;
     // 发起者也会收到自己的广播；这里注册空处理器避免 SDK 的未注册警告。
     a.onMessage('interact', () => {});
@@ -206,7 +208,7 @@ async function main() {
     await a.leave();
     a = null;
     const clientA2 = new Client(serverUrl);
-    a2 = await join(clientA2, '同步探针 A2');
+    a2 = await join(clientA2, '同步探针 A2', version);
     await waitForState(a2, state => {
       const office = state.sceneStates.get('office');
       return office.screenLowered === true && office.lightsOn === false;

@@ -1,6 +1,9 @@
 import { ErrorCode, Room, ServerError } from '@colyseus/core';
 import { schema, t } from '@colyseus/schema';
-import { isSceneId, scenes, sceneOrder } from '../src/layout.js';
+import {
+  buildVersion, configHash, isSceneId, scenes, sceneOrder,
+} from '../src/layout.js';
+import { checkClientVersion, versionRejectionMessage } from '../src/version.js';
 import {
   createInteractRateLimiter, nextInteractState, validateInteract,
 } from '../src/interact.js';
@@ -33,6 +36,12 @@ const SceneState = schema({
 const OfficeState = schema({
   players: t.map(Player),
   sceneStates: t.map(SceneState),
+  // 服务端加载的场景配置哈希。随 join ack（初始 state 快照）下发给客户端；
+  // 客户端与本地 hash 不一致时明确报错，而不是静默用两套坐标。
+  configHash: t.string(),
+  // 代码版本（builder / 导航 / 互动映射等）。configHash 覆盖 JSON，
+  // buildVersion 覆盖代码，两者一起决定客户端能否加入。
+  buildVersion: t.string(),
 });
 
 export class OfficeRoom extends Room {
@@ -49,6 +58,8 @@ export class OfficeRoom extends Room {
   sceneAttemptAt = new Map();
 
   onCreate() {
+    this.state.configHash = configHash;
+    this.state.buildVersion = buildVersion;
     // 灯默认打开、投影幕默认升起；房间常驻（autoDispose=false），刷新后仍是同一份状态。
     for (const sceneId of sceneOrder) {
       this.state.sceneStates.set(sceneId, new SceneState(sceneStateDefaults()));
@@ -180,6 +191,16 @@ export class OfficeRoom extends Room {
   }
 
   onJoin(client, options) {
+    // 服务端持有 configHash / buildVersion 时，join 必须携带且完全一致：
+    // 缺失返回 config-hash-required / build-version-required，不一致返回
+    // config-mismatch / build-mismatch。旧客户端不会静默混用两套配置。
+    const verdict = checkClientVersion(options, { configHash, buildVersion });
+    if (!verdict.ok) {
+      throw new ServerError(
+        ErrorCode.APPLICATION_ERROR,
+        versionRejectionMessage(verdict.reason, verdict.client, verdict.server),
+      );
+    }
     const number = this.nextNumber++;
     const name = Array.from(cleanVisitorName(options?.name)).slice(0, visitorNameLimit).join('') || '访客 ' + number;
     // join options 接受场景，非法值回落办公室；出生点按场景计算。
