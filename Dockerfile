@@ -46,6 +46,7 @@ COPY --chown=node:node projects/f11-office/src/layout.js \
      projects/f11-office/src/roomRules.js \
      projects/f11-office/src/visitor.js \
      projects/f11-office/src/navigation.js \
+     projects/f11-office/src/safeUrl.js \
      ./src/
 COPY --chown=node:node projects/f11-office/src/config ./src/config
 COPY --chown=node:node projects/f11-office/config ./config
