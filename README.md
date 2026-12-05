@@ -24,6 +24,8 @@
 ## 项目结构
 
 ```
+├── Dockerfile                  # f11-office 多阶段镜像（Node 22 构建 → 生产依赖非 root 运行）
+├── docker-compose.yml          # 一条命令自托管示例
 ├── index.html                  # Vite 入口
 ├── vite.config.js              # base=/vibe-coding-repo/，React + Tailwind 插件
 ├── src/
@@ -45,6 +47,7 @@
 │   │   ├── sdk/createSpace.js  # 可嵌入核心：创建 / 事件 / 销毁（S2a）
 │   │   └── ...
 │   ├── SDK.md                  # createSpace API 与事件表
+│   ├── DEPLOY.md               # Docker / 静态 + 独立 WS / HTTPS / 故障排查
 │   ├── test/                   # node:test 布局、寻路与座位可达性测试
 │   ├── server/                 # Express + Colyseus 房间服务
 │   └── public/                 # 场景贴图
@@ -108,6 +111,18 @@ npm run dev
 ```
 
 打开 <http://127.0.0.1:5173/>。`npm run dev` 用同一个 Node 进程同时启动 Vite（前端热更新）和 Colyseus 房间服务；多开几个浏览器标签即可互相看到角色。
+
+### Docker 自托管（一条命令）
+
+不依赖本机 Node，在仓库根目录：
+
+```bash
+docker compose up -d --build
+```
+
+页面 <http://localhost:3000/>，探针 `GET /health` 返回 200、在线人数、房间状态与 `configHash` / `buildVersion`。镜像用 Node 22 多阶段构建：Vite 产物 + 仅生产依赖，以非 root 的 `node` 用户运行。容器重启后房间状态清空，访客重新进入即可（不要求身份保持）。
+
+环境变量：`PORT`（默认 3000）、`OFFICE_HOST`（默认 0.0.0.0）、`ALLOW_TELEPORT`（默认关闭）。静态托管 + 独立 WS 服务、HTTPS / `wss://`、CORS 边界与故障排查见 [`projects/f11-office/DEPLOY.md`](projects/f11-office/DEPLOY.md)。
 
 场景右下角的「去接待区」「去茶水间」是两个区域快捷按钮：点击后复用 A* 寻路把角色带到对应区域中心。
 
@@ -188,9 +203,9 @@ node scripts/headless-multi-scene.mjs --port 5216 --report /tmp/c3.json --screen
 - 客户端在 join 错误或初始 state 快照里发现任一不同，会停止联机并在状态栏
   显示「客户端/服务端版本不一致 · 场景配置 / 构建版本 …，请刷新页面或更新」，
   而不是静默用两套坐标 / 两套代码继续同步。
-- `/health` 暴露 `{ ok, schemaVersion, configHash, buildVersion, scenes }`；
-  集成脚本 / headless 先从 `/health` 读取两个字段再 join（见
-  `scripts/server-version.mjs`）。
+- `/health` 暴露 `{ ok, status, online, rooms, schemaVersion, configHash,
+  buildVersion, scenes }`（S4a 起增加在线人数与房间状态）；集成脚本 / headless
+  先从 `/health` 读取两个版本字段再 join（见 `scripts/server-version.mjs`）。
 
 **config vs code 边界**（阶段 1，不把材质 / 装饰全部数据化）：
 
@@ -242,7 +257,7 @@ npm test
 
 ### 部署取舍
 
-GitHub Pages 只能托管静态文件，无法运行 Node/WebSocket 服务。因此线上页面默认进入单人模式（状态栏显示「单人模式 · 联机服务不可用」），3D 漫游、点击移动和坐下都可用。要在线联机，需要把 `projects/f11-office/server` 单独部署到支持 WebSocket 的平台（Render / Railway / Fly.io 等，Node 20+），再用 `window.F11_OFFICE_SERVER` 指向该地址；`server/index.js` 也会托管同项目的 `dist/`，所以也可以把整个 f11-office 作为独立服务部署。
+GitHub Pages 只能托管静态文件，无法运行 Node/WebSocket 服务。因此线上页面默认进入单人模式（状态栏显示「单人模式 · 联机服务不可用」），3D 漫游、点击移动和坐下都可用。要在线联机，需要把 `projects/f11-office/server` 单独部署到支持 WebSocket 的平台（Render / Railway / Fly.io / Docker 等，Node 22 推荐），再用 `window.F11_OFFICE_SERVER` 指向该地址；`server/index.js` 也会托管同项目的 `dist/`，所以也可以把整个 f11-office 作为独立服务部署（见 `projects/f11-office/DEPLOY.md`）。
 
 ## 如何更新内容
 
