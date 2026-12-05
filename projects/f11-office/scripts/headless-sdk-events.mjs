@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // S2a 联机事件检查：本机 Chrome + 真实 Colyseus 服务。
-//   ready / join 各一次；peers 随在线列表变化；interact 由服务端广播回显一次；
-//   sceneChange 在在线切换确认后一次；status 只在文案变化时派发；
-//   destroy 之后所有回调停止。
+//   ready / join 各一次；peers 随在线列表与座位变化；interact 由服务端广播回显
+//   一次且 event/action 为动作值；sceneChange 在 ack 的最终位置应用后一次；
+//   status 只在文案变化时派发；destroy 之后所有回调停止且容器清空。
 //
 // 用法：node scripts/headless-sdk-events.mjs [--port 5214] [--report /tmp/f11-sdk-events.json]
 // 脚本自己启动 server/index.js --dev（Vite middleware + Colyseus），结束时关闭。
@@ -14,6 +14,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@colyseus/sdk';
+import { scenes, seatApproaches, seatsById } from '../src/layout.js';
+import { sceneNavigations } from '../src/navigation.js';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -182,14 +184,23 @@ async function main() {
       const events = { ready: 0, join: 0, peers: 0, interact: 0, sceneChange: 0, status: 0, error: 0 };
       const statusTexts = [];
       const peerPayloads = [];
+      const interactPayloads = [];
+      const sceneChangeStates = [];
       for (const type of Object.keys(events)) {
         api.on(type, payload => {
           events[type] += 1;
           if (type === 'status') statusTexts.push(payload.text);
           if (type === 'peers') peerPayloads.push(payload);
+          if (type === 'interact') {
+            interactPayloads.push({ objectId: payload.objectId, event: payload.event, action: payload.action });
+          }
+          // 回调内立即取 state：用于验证 sceneChange 派发时最终位置已就位。
+          if (type === 'sceneChange') sceneChangeStates.push({ payload, state: api.getState() });
         });
       }
-      window.__sdkHost = { api, events, statusTexts, peerPayloads, mount };
+      window.__sdkHost = {
+        api, events, statusTexts, peerPayloads, interactPayloads, sceneChangeStates, mount,
+      };
       return true;
     })()`, true);
 
@@ -214,6 +225,30 @@ async function main() {
       peerPayloads: window.__sdkHost.peerPayloads.map(payload => payload.peers.map(peer => peer.name)),
     })`);
 
+    // ── 座位变化也要刷新 peers ──────────────────────────────
+    // B 先走到 desk-0 的 approach 再坐下；A 的 peers 事件应因 seatId 变化再触发。
+    const seat = seatsById.get('desk-0');
+    const approach = seatApproaches(seat).find(([x, z]) => sceneNavigations.office.canWalk(x, z));
+    if (!approach) throw new Error('no walkable approach for desk-0');
+    const peersBeforeSit = withPeer.events.peers;
+    peer.send('pose', { x: approach[0], z: approach[1], heading: 0 });
+    await sleep(150);
+    peer.send('sit', { seatId: seat.id, request: 101 });
+    await waitFor(async () => (await evaluate('window.__sdkHost.events.peers')) > peersBeforeSit, 10000);
+    const afterSit = await evaluate(`({
+      events: { ...window.__sdkHost.events },
+      lastPeers: window.__sdkHost.peerPayloads.at(-1),
+    })`);
+    const sitSeatId = afterSit.lastPeers?.peers.find(item => item.name === 'EventsB')?.seatId;
+    const peersBeforeStand = afterSit.events.peers;
+    peer.send('stand');
+    await waitFor(async () => (await evaluate('window.__sdkHost.events.peers')) > peersBeforeStand, 10000);
+    const afterStand = await evaluate(`({
+      events: { ...window.__sdkHost.events },
+      lastPeers: window.__sdkHost.peerPayloads.at(-1),
+    })`);
+    const standSeatId = afterStand.lastPeers?.peers.find(item => item.name === 'EventsB')?.seatId;
+
     // 在线互动：依赖服务端广播回显，A 只应收到一条 interact 事件。
     await evaluate('window.__f11Debug.teleport(4.7, 5.4)');
     await sleep(120);
@@ -223,7 +258,16 @@ async function main() {
     const afterInteract = await evaluate(`({
       events: { ...window.__sdkHost.events },
       interactStates: window.__f11Debug.debug().interactStates,
+      interactPayloads: [...window.__sdkHost.interactPayloads],
     })`);
+
+    // B 先切到天台并占住默认出生点；A 随后切换时服务端会分配备用出生点。
+    // 若 sceneChange 在 loadScene 内部提前派发，回调里的 getState 会是本地
+    // spawn，而不是服务端 ack 的最终位置。
+    peer.send('switch-scene', { sceneId: 'rooftop', request: 77 });
+    await waitFor(async () => peer.state.players.get(peer.sessionId)?.sceneId === 'rooftop', 10000);
+    await sleep(200);
+    const rooftopDefaultSpawn = scenes.rooftop.spawn;
 
     // 在线切换场景：走场景按钮 → 服务端 ack → loadScene 只派发一次 sceneChange。
     await evaluate("document.querySelector('#scene-rooftop').click()");
@@ -233,6 +277,7 @@ async function main() {
       state: window.__sdkHost.api.getState(),
       events: { ...window.__sdkHost.events },
       statusTexts: [...window.__sdkHost.statusTexts],
+      sceneChangeStates: window.__sdkHost.sceneChangeStates.map(({ payload, state }) => ({ payload, state })),
     })`);
 
     // destroy 后不再有任何回调。
@@ -244,11 +289,30 @@ async function main() {
       events: { ...window.__sdkHost.events },
       state: window.__sdkHost.api.getState(),
       internals: Object.keys(window).filter(key => key.startsWith('__f11')),
+      containerChildren: window.__sdkHost.mount.children.length,
     })`);
 
     const statusUnique = afterScene.statusTexts.every((text, index) =>
       index === 0 || text !== afterScene.statusTexts[index - 1]);
     const eventsStopped = JSON.stringify(afterDestroy.events) === JSON.stringify(eventsBeforeDestroy);
+    // sceneChange 回调里的 state 必须已经是服务端 ack 的最终位置（B 占住了
+    // 默认出生点，所以 A 的位置与默认 spawn 不同）。
+    const sceneSnapshot = afterScene.sceneChangeStates[0];
+    const sceneChangeSnapshotFinal = Boolean(sceneSnapshot)
+      && sceneSnapshot.payload.sceneId === 'rooftop'
+      && sceneSnapshot.state.sceneId === 'rooftop'
+      && Math.abs(sceneSnapshot.state.self.x - afterScene.state.self.x) < 1e-6
+      && Math.abs(sceneSnapshot.state.self.z - afterScene.state.self.z) < 1e-6
+      && Math.hypot(
+        sceneSnapshot.state.self.x - rooftopDefaultSpawn[0],
+        sceneSnapshot.state.self.z - rooftopDefaultSpawn[1],
+      ) > .1;
+    // 联机 interact 与单机一致：event / action 都是 toggle，而不是传输类型 state。
+    const interactEventConsistent = afterInteract.interactPayloads.length === 1
+      && afterInteract.interactPayloads[0].objectId === 'lights'
+      && afterInteract.interactPayloads[0].event === 'toggle'
+      && afterInteract.interactPayloads[0].action === 'toggle';
+    const peerSeatRefreshed = sitSeatId === seat.id && standSeatId === '';
     const report = {
       url: baseUrl,
       joined,
@@ -261,13 +325,17 @@ async function main() {
         joinOnce: afterScene.events.join === 1,
         peersGrewWithSecondClient: withPeer.events.peers >= peersAfterJoin + 1,
         peersPayloadSeen: withPeer.peerPayloads.some(list => list.includes('EventsB')),
+        peerSeatRefreshed,
         interactOnce: afterScene.events.interact === 1,
+        interactEventConsistent,
         sceneChangeOnce: afterScene.events.sceneChange === 1,
+        sceneChangeSnapshotFinal,
         statusUnique,
         noErrors: afterScene.events.error === 0,
         destroyReturnsTrueThenFalse: destroyed === true && destroyedAgain === false,
         stateDestroyed: afterDestroy.state.destroyed === true,
         noDebugNamespace: afterDestroy.internals.length === 0,
+        destroyedContainerEmpty: afterDestroy.containerChildren === 0,
         eventsStopped,
       },
     };

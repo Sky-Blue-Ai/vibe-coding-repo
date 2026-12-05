@@ -80,9 +80,26 @@ export function createSpace(container, options = {}) {
   const { name = '访客', debug = import.meta.env.DEV } = options;
   const root = container;
   // 独立页面沿用 index.html 的静态标记；嵌入式宿主可以只给一个空容器。
+  // SDK 自己插入的节点单独记账：destroy 时只移除这些节点（以及自己加的
+  // viewport class），宿主提供的静态标记保持不动。
+  let insertedMarkup = [];
+  let addedViewportClass = false;
   if (!root.querySelector('#scene')) {
-    root.classList.add('viewport');
+    if (!root.classList.contains('viewport')) {
+      root.classList.add('viewport');
+      addedViewportClass = true;
+    }
+    const existing = new Set(root.children);
     root.insertAdjacentHTML('beforeend', UI_TEMPLATE);
+    insertedMarkup = [...root.children].filter(child => !existing.has(child));
+  }
+  function removeInsertedMarkup() {
+    for (const node of insertedMarkup) node.remove();
+    insertedMarkup = [];
+    if (addedViewportClass) {
+      root.classList.remove('viewport');
+      addedViewportClass = false;
+    }
   }
   const byId = id => root.querySelector(`#${id}`);
 
@@ -168,9 +185,10 @@ export function createSpace(container, options = {}) {
         destroyed = true;
         abort.abort();
         handlers.clear();
+        removeInsertedMarkup();
         return true;
       },
-      getState: () => ({ sceneId: 'office', sceneLabel: '', self: null, peers: 0, onlineCount: 0, online: false, destroyed }),
+      getState: () => ({ sceneId: 'office', sceneLabel: '', self: null, peerCount: 0, onlineCount: 0, online: false, destroyed }),
     };
   }
 
@@ -249,11 +267,11 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
   let sceneId = 'office';
   // 常驻的 scene + 天空/灯光装置只创建一次；切换场景只重建 world 里的内容，
   // 避免每次切换都重新生成天空、环境贴图与阴影贴图。
-  const scene = new THREE.Scene();
+  let scene = new THREE.Scene();
   const world = new THREE.Group();
   world.name = 'scene-world';
   scene.add(world);
-  const lighting = addEveningLight(scene, { mobile });
+  let lighting = addEveningLight(scene, { mobile });
   let sceneDef = null, nav = null;
   let building = null, decor = null, seatingTargets = [], interactables = [], features = noopFeatures;
   let currentSeatsById = seatsIn(scenes.office.zones);
@@ -430,7 +448,8 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     if (intent === 'busy' || intent === 'none') return;
     if (intent === 'local') {
       // 单机模式：保持原有的本地切换，不经过服务端。
-      loadScene(target);
+      // sceneChange 在 loadScene 完成（出生点 / 座位已就位）后同步派发。
+      emitSceneChange(loadScene(target));
       return;
     }
     sceneSwitching = true;
@@ -579,9 +598,15 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     resetView();
     updateRoute();
     updateSceneControls();
-    if (previousSceneId && previousSceneId !== id) {
-      emit('sceneChange', { sceneId: id, label: sceneDef?.label ?? id });
-    }
+    return previousSceneId;
+  }
+
+  // sceneChange 由调用方在最终状态就位后派发，而不是在 loadScene 内部：
+  // 联机 ack 会先用服务端出生点 / 座位重置覆盖 spawn，宿主在回调里
+  // getState() 看到的应是这份权威快照。previousSceneId 为 null 表示首次加载。
+  function emitSceneChange(previousSceneId) {
+    if (!previousSceneId || previousSceneId === sceneId) return;
+    emit('sceneChange', { sceneId, label: sceneDef?.label ?? sceneId });
   }
 
   // Time-of-day panel: slider, quick presets and a slow auto cycle.
@@ -718,6 +743,7 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
         sceneId,
         objectId: id,
         event: action,
+        action,
         state: { ...interactState },
         sessionId: network?.sessionId ?? '',
         self: true,
@@ -733,6 +759,14 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     const messageScene = message.sceneId ?? 'office';
     if (messageScene !== sceneId) return;
     const own = message.sessionId === network?.sessionId;
+    // 单机与联机使用同一套动作语义：event / action 都是实际动作值
+    // （state 类物件为 toggle，一次性物件为 start）。广播里的 event 只是
+    // 传输类型（'start' / 缺省），不能直接当作动作暴露给宿主。
+    const action = typeof message.action === 'string' && message.action
+      ? message.action
+      : message.event === 'start'
+        ? 'start'
+        : interactAction(message.objectId, messageScene);
     if (debug) {
       remoteInteracts.push({
         sceneId: messageScene,
@@ -743,7 +777,7 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
       });
       if (remoteInteracts.length > 12) remoteInteracts.shift();
     }
-    if (message.event === 'start') {
+    if (action === 'start') {
       if (message.objectId === 'coffee') {
         features.coffee?.start();
         notify(own ? '咖啡机 · 正在出咖啡' : '咖啡机 · 有人正在出咖啡');
@@ -754,7 +788,8 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
       emit('interact', {
         sceneId: messageScene,
         objectId: message.objectId,
-        event: 'start',
+        event: action,
+        action,
         state: { ...interactState },
         sessionId: message.sessionId ?? '',
         self: own,
@@ -765,7 +800,8 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     emit('interact', {
       sceneId: messageScene,
       objectId: message.objectId,
-      event: message.event ?? 'state',
+      event: action,
+      action,
       state: { ...interactState },
       sessionId: message.sessionId ?? '',
       self: own,
@@ -808,7 +844,9 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
       pendingSceneSwitch = null;
       // 服务端按 join options / 回落决定场景；不要无条件把玩家拉回办公室。
       const joinedScene = player.sceneId ?? 'office';
-      if (joinedScene !== sceneId && scenes[joinedScene]) loadScene(joinedScene);
+      const previousSceneId = joinedScene !== sceneId && scenes[joinedScene]
+        ? loadScene(joinedScene)
+        : null;
       route = [];
       pendingSeat = seated = awaitingSeat = null;
       marker.visible = false;
@@ -829,6 +867,8 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
         z: player.z,
         heading: player.heading,
       });
+      // 服务端出生点已应用后再派发；宿主回调里的 getState 是最终位置。
+      emitSceneChange(previousSceneId);
     },
     onPeers(players) {
       if (destroyed) return;
@@ -854,8 +894,11 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
         peer.character.dispose();
         peers.delete(id);
       }
-      // 在线列表变化才派发；位置 / 朝向的 15Hz 更新不算列表变化。
-      const key = `${sceneId}|${[...players].map(([id, player]) => `${id}:${player.name}`).sort().join('|')}`;
+      // 在线列表或座位变化才派发；位置 / 朝向的 15Hz 更新不算列表变化。
+      // 去重键包含 seatId：peer 坐下 / 站起时宿主的在线名单（座位字段）也要刷新。
+      const key = `${sceneId}|${[...players]
+        .map(([id, player]) => `${id}:${player.name}:${player.seatId ?? ''}`)
+        .sort().join('|')}`;
       if (key !== lastPeersKey) {
         lastPeersKey = key;
         emit('peers', {
@@ -905,9 +948,9 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
       if (destroyed) return;
       sceneSwitching = false;
       pendingSceneSwitch = null;
-      if (message.sceneId && message.sceneId !== sceneId && scenes[message.sceneId]) {
-        loadScene(message.sceneId);
-      }
+      const previousSceneId = message.sceneId && message.sceneId !== sceneId && scenes[message.sceneId]
+        ? loadScene(message.sceneId)
+        : null;
       // loadScene 先把角色放到场景 spawn；这里改用服务端确认的出生点与朝向。
       if (Number.isFinite(message.x) && Number.isFinite(message.z)) {
         position.set(message.x, 0, message.z);
@@ -924,6 +967,8 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
       pressed.clear();
       updateRoute();
       updateSceneControls();
+      // 服务端 ack 的出生点 / 座位已经被应用：此时宿主 getState() 看到的是权威快照。
+      emitSceneChange(previousSceneId);
     },
     onSceneError(message) {
       if (destroyed) return;
@@ -1338,7 +1383,11 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
         });
         return point;
       },
-      switchScene: loadScene,
+      // 走与场景按钮相同的本地切换路径（含 sceneChange 派发）。
+      switchScene: id => {
+        emitSceneChange(loadScene(id));
+        return sceneId;
+      },
       sceneId: () => sceneId,
       // 内部对象只放在明确的 debug 命名空间里，不逐个挂 window。
       get scene() { return scene; },
@@ -1434,8 +1483,9 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
         heading: avatar?.body.rotation.y ?? 0,
         seatId: seated?.seat?.id ?? '',
       },
-      // peers 不含自己；onlineCount 是在线（含自己）总数。
-      peers: peers.size,
+      // peerCount 不含自己；onlineCount 是在线（含自己）总数。
+      // 注意与 peers 事件区分：事件负载是列表，getState 这里是数字。
+      peerCount: peers.size,
       onlineCount: (network?.online ? 1 : 0) + peers.size,
       online: Boolean(network?.online),
       destroyed,
@@ -1465,10 +1515,22 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     scene.environment = null;
     scene.clear();
     world.clear();
-    // 释放闭包里对场景对象的引用；宿主即使保留 api，也不会拖住整棵场景图。
+    // 释放闭包里对场景图的引用；宿主即使保留 api，也不会拖住整棵场景图。
+    // GPU 资源已在上面释放，这里再断开 JS 侧的对象引用（scene / lighting
+    // 改为 let 就是为了 destroy 后置空）。
     peers.clear();
     pressed.clear();
     route = [];
+    seatingTargets = [];
+    interactables = [];
+    interactableSet = new Set();
+    occluders = [];
+    allWalls = [];
+    currentSeatsById = new Map();
+    nav = null;
+    sceneDef = null;
+    worldShared = null;
+    features = noopFeatures;
     avatar = null;
     trail = null;
     marker = null;
@@ -1476,6 +1538,8 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     building = null;
     decor = null;
     map = () => {};
+    scene = null;
+    lighting = null;
     renderer.dispose();
     try {
       renderer.forceContextLoss();
@@ -1486,6 +1550,8 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     vignette.remove();
     timePanel.remove();
     interactionHint.remove();
+    // 只移除 SDK 自己插入的覆盖层；宿主在容器里提供的静态标记保持原样。
+    removeInsertedMarkup();
     handlers.clear();
     if (debugHooks && window.__f11Debug === debugHooks) delete window.__f11Debug;
     debugHooks = null;

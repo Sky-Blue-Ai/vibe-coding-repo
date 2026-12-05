@@ -4,7 +4,8 @@
 //      在每次 ready 阶段是否稳定、destroy 后是否回到基线；
 //   2. 事件语义：ready 恰好一次、sceneChange 每次切换一次、interact 单机一次；
 //   3. destroy 幂等（第二次返回 false），destroy 后不再回调、debug 命名空间移除；
-//   4. getState 形状（场景 / 自己 / 在线数）。
+//   4. getState 形状（场景 / 自己 / peerCount）与 interact 动作值；
+//   5. SDK 插入模板时，destroy 后容器清空、viewport class 移除。
 //
 // 用法：
 //   node scripts/headless-sdk-lifecycle.mjs
@@ -228,8 +229,14 @@ async function main() {
       const samples = [];
       for (let cycle = 1; cycle <= ${cycles}; cycle++) {
         const events = { ready: 0, join: 0, peers: 0, interact: 0, sceneChange: 0, status: 0, error: 0 };
+        const interactPayloads = [];
         const api = createSpace(mount, { name: 'SdkProbe' });
-        const offs = Object.keys(events).map(type => api.on(type, () => { events[type] += 1; }));
+        const offs = Object.keys(events).map(type => api.on(type, payload => {
+          events[type] += 1;
+          if (type === 'interact') {
+            interactPayloads.push({ event: payload.event, action: payload.action, objectId: payload.objectId });
+          }
+        }));
         await new Promise((resolve, reject) => {
           const timer = setTimeout(() => reject(new Error('ready event timeout')), 15000);
           api.on('ready', () => { clearTimeout(timer); resolve(); });
@@ -254,6 +261,9 @@ async function main() {
         const destroyedAgain = api.destroy();
         const stateAfterDestroy = api.getState();
         const internalsAfterDestroy = window.__sdkNoInternals();
+        // SDK 向空容器插入了覆盖层；destroy 后应只留下宿主的节点（这里是 0 个）。
+        const containerChildrenAfterDestroy = mount.children.length;
+        const containerClassAfterDestroy = mount.className;
         // 等 context 丢失事件与浏览器回收。
         await sleep(150);
         await frames(2);
@@ -273,11 +283,14 @@ async function main() {
           liveAfterDestroy,
           state,
           events: eventsBeforeDestroy,
+          interactPayloads,
           eventsAfterWait,
           destroyed,
           destroyedAgain,
           stateAfterDestroy,
           internalsAfterDestroy,
+          containerChildrenAfterDestroy,
+          containerClassAfterDestroy,
         });
       }
       mount.remove();
@@ -295,15 +308,24 @@ async function main() {
       && sample.events.sceneChange === 2
       && sample.events.interact === 1
       && sample.events.error === 0
-      && JSON.stringify(sample.events) === JSON.stringify(sample.eventsAfterWait));
+      && JSON.stringify(sample.events) === JSON.stringify(sample.eventsAfterWait)
+      // 单机 interact 也使用动作值（event / action 都是 toggle）。
+      && sample.interactPayloads.length === 1
+      && sample.interactPayloads[0].objectId === 'lights'
+      && sample.interactPayloads[0].event === 'toggle'
+      && sample.interactPayloads[0].action === 'toggle');
     const destroyOk = result.every(sample =>
       sample.destroyed === true && sample.destroyedAgain === false
       && sample.stateAfterDestroy.destroyed === true
-      && sample.internalsAfterDestroy.length === 0);
+      && sample.internalsAfterDestroy.length === 0
+      // SDK 插入模板时，destroy 后容器应恢复为空，且不残留 viewport class。
+      && sample.containerChildrenAfterDestroy === 0
+      && !sample.containerClassAfterDestroy.split(/\s+/).includes('viewport'));
     const stateOk = result.every(sample =>
       sample.state.sceneId === 'office'
       && sample.state.self?.name === 'SdkProbe'
-      && typeof sample.state.peers === 'number'
+      && typeof sample.state.peerCount === 'number'
+      && !('peers' in sample.state)
       && typeof sample.state.onlineCount === 'number');
 
     const report = {
@@ -337,7 +359,7 @@ async function main() {
       console.error('\nFAIL: SDK 生命周期检查未通过');
       process.exitCode = 1;
     } else {
-      console.error(`\nOK: ${cycles} 次 createSpace/destroy 后 texture/geometry/buffer 稳定，事件与 destroy 语义正确`);
+      console.error(`\nOK: ${cycles} 次 createSpace/destroy 后 texture/geometry/buffer 稳定，事件、容器清理与 destroy 语义正确`);
     }
   } finally {
     cdp?.close();
