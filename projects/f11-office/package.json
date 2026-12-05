@@ -8,7 +8,9 @@
     "preview": "node server/index.js",
     "start": "node server/index.js",
     "test": "node --test test",
-    "test:leak": "node scripts/headless-leak.mjs"
+    "test:leak": "node scripts/headless-leak.mjs",
+    "test:sdk": "node scripts/headless-sdk-lifecycle.mjs",
+    "test:sdk-events": "node scripts/headless-sdk-events.mjs"
   },
   "private": true,
   "type": "module",

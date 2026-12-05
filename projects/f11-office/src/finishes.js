@@ -335,6 +335,9 @@ export function addEveningLight(scene, { mobile = false } = {}) {
   const nightBody = new THREE.Color('#2c3c4a'), dayBody = new THREE.Color('#93a3ae');
   let backdropMaterial = null, city = null;
   let interiorScale = 1, cityScale = 1, currentHour = 18;
+  // 异步天空贴图可能在宿主 destroy 之后才到达：标记后直接释放，避免把纹理
+  // 挂到已经销毁的 scene.environment 上造成泄漏。
+  let disposed = false;
 
   // A second, transparent sky dome carries daylight; the dusk photo underneath
   // stays visible at night, and stars fade in after dark.
@@ -395,6 +398,10 @@ export function addEveningLight(scene, { mobile = false } = {}) {
   scene.add(stars);
 
   new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'office-sky.jpg', sky => {
+    if (disposed) {
+      sky.dispose();
+      return;
+    }
     sky.colorSpace = THREE.SRGBColorSpace;
     sky.mapping = THREE.EquirectangularReflectionMapping;
     scene.environment = sky;
@@ -518,6 +525,14 @@ export function addEveningLight(scene, { mobile = false } = {}) {
     applyTime,
     get hour() { return currentHour; },
     get lightsOn() { return interiorTarget > .5; },
+    // 只负责异步贴图标记与阴影贴图；材质 / 几何体 / 纹理由 createSpace 通过
+    // disposeScene 按场景统一释放，避免两处各写一套资源清单。
+    dispose() {
+      if (disposed) return false;
+      disposed = true;
+      key.shadow.map?.dispose();
+      return true;
+    },
     // Smoothly fades the local lighting, so the switch and time of day share one path.
     update(seconds) {
       interiorLevel = THREE.MathUtils.damp(interiorLevel, interiorTarget, 9, seconds);

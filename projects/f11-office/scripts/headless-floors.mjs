@@ -193,7 +193,7 @@ async function openVisitorPage(debugPort, name, { online = true } = {}) {
   await cdp.send('Page.navigate', { url: appUrl });
   await loaded;
   await submitName(evaluate, name);
-  await waitFor(() => evaluate(`typeof window.__f11debug === 'function'`), 30000);
+  await waitFor(() => evaluate(`typeof window.__f11Debug?.debug === 'function'`), 30000);
   if (online) {
     await waitFor(() => evaluate(`document.querySelector('#room-status').textContent.includes('人在线')`), 15000);
   } else {
@@ -203,7 +203,7 @@ async function openVisitorPage(debugPort, name, { online = true } = {}) {
 }
 
 async function debugOf(page) {
-  return page.evaluate('window.__f11debug ? window.__f11debug() : null');
+  return page.evaluate('window.__f11Debug?.debug ? window.__f11Debug?.debug() : null');
 }
 
 async function waitDebug(page, predicate, timeout = 10000, interval = 25) {
@@ -217,7 +217,7 @@ async function clickScene(page, id) {
   return page.evaluate(`(() => {
     const button = document.querySelector('#scene-${id}');
     button.click();
-    const debug = window.__f11debug();
+    const debug = window.__f11Debug?.debug();
     return {
       disabled: button.disabled,
       busy: button.getAttribute('aria-busy'),
@@ -233,12 +233,12 @@ async function clickScene(page, id) {
 
 // 把玩家放到电梯前，转向电梯，并把电梯中心投影为屏幕坐标。
 async function aimElevator(page, [x, z], look) {
-  await page.evaluate(`window.__f11teleport(${x}, ${z})`);
+  await page.evaluate(`window.__f11Debug?.teleport(${x}, ${z})`);
   await sleep(80);
   return page.evaluate(`(() => {
-    const [ex, ez] = window.__f11elevatorCenter();
-    window.__f11lookAt(ex, ez);
-    const point = window.__f11project(ex, 1.3, ez);
+    const [ex, ez] = window.__f11Debug?.elevatorCenter();
+    window.__f11Debug?.lookAt(ex, ez);
+    const point = window.__f11Debug?.project(ex, 1.3, ez);
     return { center: [ex, ez], point };
   })()`);
 }
@@ -257,7 +257,7 @@ async function hoverElevator(page, [x, z], look) {
       hintHidden: hint.hidden,
       hint: hint.textContent,
       canElevator: canvas.classList.contains('can-elevator'),
-      aim: window.__f11aimAt(x, y),
+      aim: window.__f11Debug?.aimAt(x, y),
     };
   })()`);
   return { ...info, ...hover };
@@ -280,7 +280,7 @@ async function clickElevator(page, [x, z]) {
       hint: hint.textContent,
       canElevator: canvas.classList.contains('can-elevator'),
       canSit: canvas.classList.contains('can-sit'),
-      aim: window.__f11aimAt(${px}, ${py}),
+      aim: window.__f11Debug?.aimAt(${px}, ${py}),
     };
   })()`);
   await page.cdp.send('Input.dispatchMouseEvent', {
@@ -303,8 +303,8 @@ async function clickElevator(page, [x, z]) {
 
 async function rideElevator(page) {
   return page.evaluate(`(() => {
-    window.__f11rideElevator();
-    const debug = window.__f11debug();
+    window.__f11Debug?.rideElevator();
+    const debug = window.__f11Debug?.debug();
     return {
       sceneId: debug.sceneId,
       switching: debug.sceneSwitching,
@@ -401,9 +401,9 @@ async function main() {
     if (screenshotPrefix) await screenshot(a, `${screenshotPrefix}-2f.png`);
 
     // 2F 灯只影响 2F；1F 缓存保持默认打开。
-    await b.evaluate(`window.__f11teleport(-1.6, -1.4)`);
+    await b.evaluate(`window.__f11Debug?.teleport(-1.6, -1.4)`);
     await sleep(120);
-    await b.evaluate(`window.__f11interact('lights')`);
+    await b.evaluate(`window.__f11Debug?.interact('lights')`);
     const bLight = await waitDebug(b, d => d.interactStates['office-2f'].lightsOn === false);
     const aLight = await waitDebug(a, d => d.interactStates['office-2f'].lightsOn === false);
     assert(bLight.interact.lightsOn === false, 'B 2F lights should be off');

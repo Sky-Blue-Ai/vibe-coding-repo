@@ -259,5 +259,26 @@ export function connectOffice(name, {
       room.send('interact', { objectId, action });
       return true;
     },
+    // createSpace.destroy 用：停止重连、移除所有房间监听并主动 leave。
+    // 幂等，且会取消尚未完成的 join（join 完成后由 connect() 自己 leave）。
+    stop() {
+      if (stopped) return false;
+      stopped = true;
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      const leaving = room;
+      room = null;
+      online = false;
+      lastPose = null;
+      sceneAckPending = null;
+      pendingScene = null;
+      if (leaving) {
+        leaving.removeAllListeners();
+        leaving.leave().catch(() => { /* 已经断开 */ });
+      }
+      return true;
+    },
   };
 }
