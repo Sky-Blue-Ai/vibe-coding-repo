@@ -3,7 +3,7 @@
 本文面向「从零把办公室 Demo 跑起来」的部署方，覆盖：
 
 - 一条命令自托管：Docker 多阶段镜像 + `docker compose`
-- 环境变量：`PORT`、`OFFICE_HOST`、`ALLOW_TELEPORT`
+- 环境变量：`PORT`、`OFFICE_HOST`、`ALLOW_TELEPORT`（为 S2b 预留，当前构建不消费）
 - 健康探针 `GET /health`
 - 静态托管（GitHub Pages / Nginx / S3）+ 独立 WebSocket 服务
 - HTTPS / `wss://`、反向代理、CORS 与混合内容
@@ -43,9 +43,9 @@ docker run --rm -p 3000:3000 \
 多阶段构建（`Dockerfile`）：
 
 1. **build**：`node:22-alpine` 安装全部依赖并执行 `vite build`，产物在 `/app/projects/f11-office/dist`。
-2. **runtime**：同一个 Node 22 基础镜像，执行 `npm ci --omit=dev`，只复制 `server/`、`src/`、`config/` 和构建好的 `dist/`；以官方镜像自带的 `node` 用户（UID 1000，非 root）运行。
+2. **runtime**：同一个 Node 22 基础镜像，执行 `npm ci --omit=dev`（只装 `@colyseus/core` / `schema` / `ws-transport` / `express` 等服务端依赖；`three`、`@colyseus/sdk` 已在 `devDependencies`，不进入运行层），只复制 `server/`、服务端需要的 `src/` 模块（`layout` / `version` / `interact` / `roomRules` / `visitor` / `navigation` / `config/validator`）、`config/` 和构建好的 `dist/`；以官方镜像自带的 `node` 用户（UID 1000，非 root）运行。前端渲染源码（three、浏览器端模块）不会进入镜像。
 
-本机模拟的生产依赖约 50 MB（`du -sh node_modules`），加上 `node:22-alpine` 基础层后通常在一百多 MB 量级，具体以 `docker images` 实测为准。镜像不含 Vite、测试脚本和场景源码之外的内容。
+本机模拟的生产依赖约 20 MB（`du -sh node_modules`，`npm ci --omit=dev` 后），加上 `node:22-alpine` 基础层后通常在一百多 MB 量级，具体以 CI 的 `docker images` 实测为准。镜像不含 Vite、测试脚本和浏览器端渲染源码。
 
 ### 重启语义
 
@@ -63,7 +63,7 @@ docker run --rm -p 3000:3000 \
 | --- | --- | --- |
 | `PORT` | `3000`（`--dev` 时为 `5173`） | HTTP 与 WebSocket 共用的监听端口。容器内建议固定 `3000`，用 `-p` 映射宿主机端口。 |
 | `OFFICE_HOST` | `0.0.0.0`（`--dev` 时为 `127.0.0.1`） | 监听地址。容器内必须是 `0.0.0.0` 才能被宿主机访问；只在本机反代时可改 `127.0.0.1`。 |
-| `ALLOW_TELEPORT` | 关闭 | `1` / `true` / `yes` / `on` 时，生产服务会在返回的 `index.html` 的 `</head>` 前注入 `window.F11_ALLOW_TELEPORT = true`，作为部署方打开前端调试能力（含传送）的显式开关。默认关闭；生产环境不建议开启。 |
+| `ALLOW_TELEPORT` | 关闭 | `1` / `true` / `yes` / `on` 时，生产服务会在返回的 `index.html` 的 `</head>` 前注入 `window.F11_ALLOW_TELEPORT = true`。该变量为 S2b 的传送功能预留，**当前发布构建不消费它**，开启后没有可见效果。默认关闭。 |
 
 示例：
 
@@ -77,7 +77,7 @@ docker run --rm -p 8080:3000 \
 
 Compose 中可覆盖宿主机端口：`F11_PORT=8080 docker compose up -d`。
 
-> `ALLOW_TELEPORT` 只负责注入全局变量。当前发布构建默认不会创建 `window.__f11Debug`；调试钩子仍遵循 SDK 的 `debug` 选项（Vite dev 构建默认开启）。如果宿主通过 `createSpace(container, { debug: true })` 嵌入页面，可读取该全局决定是否打开。生产环境暴露调试入口会绕过部分交互约束，请只在内网 / 演示环境使用。
+> `ALLOW_TELEPORT` 只负责注入全局变量，属于 S2b 传送协议的前置开关；当前发布构建不会读取它，也不会因此创建 `window.__f11Debug`。调试钩子仍遵循 SDK 的 `debug` 选项（Vite dev 构建默认开启）。生产环境暴露调试入口会绕过部分交互约束，请只在内网 / 演示环境使用。
 
 ---
 
@@ -97,7 +97,7 @@ curl -s http://localhost:3000/health
     "count": 1,
     "totalClients": 2,
     "items": [
-      { "roomId": "AbCdEf123", "clients": 2, "maxClients": 24, "locked": false }
+      { "clients": 2, "locked": false }
     ]
   },
   "schemaVersion": 1,
@@ -112,11 +112,11 @@ curl -s http://localhost:3000/health
 
 - `ok` / `status`：HTTP 恒为 200（房间服务正常时）；`status` 为 `open`（可加入）、`locked` 或 `no-room`。
 - `online`：当前办公室房间的在线人数（所有 `office` 房间客户端数之和）。
-- `rooms.items`：每个房间的 `roomId`、`clients`、`maxClients`、`locked`。
+- `rooms.items`：每个房间的 `clients` 与 `locked`；不返回 `roomId` 等内部标识。
 - `configHash`：服务端加载的 `config/scenes/*.json` 指纹；`buildVersion`：服务端代码版本（`package.json` 的 `version`）。两者用于确认静态前端与 WS 服务来自同一份配置和代码。
 - `allowTeleport`：服务端是否开启 `ALLOW_TELEPORT`。
 
-房间查询失败时返回 HTTP 503 与 `{ "ok": false, "status": "error", ... }`。Docker 镜像自带 `HEALTHCHECK`，Compose 下可直接 `docker inspect --format '{{.State.Health.Status}}'` 查看。
+房间查询失败时返回 HTTP 503 与固定的 `{ "ok": false, "status": "error", "schemaVersion": ..., "configHash": ..., "buildVersion": ..., "scenes": [...] }`；不返回异常消息，具体错误只写服务端日志。Docker 镜像自带 `HEALTHCHECK`，Compose 下可直接 `docker inspect --format '{{.State.Health.Status}}'` 查看。
 
 ---
 
@@ -239,10 +239,11 @@ server {
 
 ### 5.4 CORS 边界（重要）
 
-- **WebSocket 握手不受同源策略 / CORS 头约束**，所以静态页在 Pages、WS 在另一个域名时可以正常联机，服务端不需要返回 `Access-Control-Allow-Origin`。
-- 但这也意味着**服务端当前不校验 `Origin`**：任何知道地址的页面都能发起 WebSocket 连接。当前仅有的 HTTP 接口是 `/health`，不涉及敏感数据。
-- 如果以后新增 HTTP API 或需要限制来源，应在反向代理层做来源白名单，或在服务端增加 `Origin` 校验。这是当前版本的已知边界，不在本阶段实现。
-- 用 Nginx/Caddy 把静态页与 WS 放在同一个域名下，可以完全绕开跨域问题，也是推荐做法。
+- **WebSocket 升级本身不走 CORS**：`Upgrade: websocket` 的握手不受同源策略和 `Access-Control-*` 头约束，所以静态页在 Pages、WS 在另一个域名时，WS 连接本身不需要服务端返回 CORS 头。
+- 但 Colyseus 客户端加入房间前会先发 **matchmake HTTP 请求**（`POST /matchmake/joinOrCreate/...`，预检时是 `OPTIONS /matchmake/...`），这些请求走浏览器 CORS。Colyseus 框架默认会按请求的 `Origin` 反射 `Access-Control-Allow-Origin`，并返回 `Access-Control-Allow-Credentials: true` 与 `Access-Control-Allow-Headers`。因此跨域联机要成立，反向代理必须**原样透传 `Access-Control-*` 响应头**，并且**放行 `OPTIONS`**；不要在反代层吞掉或改写这些头，也不要把预检请求转成额外认证。
+- `/health` 是给探针 / 运维脚本用的，不是给浏览器跨域调用的接口，不需要也不应该依赖 CORS；探针直接请求不受同源限制。
+- 框架默认反射 `Origin` 也意味着**服务端不校验来源**：任何知道地址的页面都能发起 matchmake 与 WS 连接。需要限制来源时，应在反向代理层做来源白名单（同时保留 CORS 头透传），或在服务端覆盖 `matchMaker.controller.getCorsHeaders` / 增加 `Origin` 校验。这是当前版本的已知边界，不在本阶段实现。
+- 用 Nginx/Caddy 把静态页与 WS 放在同一个域名下可以完全绕开跨域问题，也是推荐做法。
 
 ---
 
@@ -256,11 +257,12 @@ server {
 | 页面能开，状态栏一直「单人模式 · 联机服务不可用」 | 未设置 `window.F11_OFFICE_SERVER`，或地址不可达 | 检查 `/health`；确认全局变量在入口 module 之前；检查混合内容与代理 Upgrade。 |
 | 「客户端/服务端版本不一致」 | 静态前端与 WS 服务不是同一 commit | 对比两端 `/health` 的 `configHash` / `buildVersion`，重新构建并部署同一版本。 |
 | `wss://` 连不上，`curl /health` 正常 | 反代缺少 WebSocket Upgrade 头 | 按 5.3 增加 `Upgrade` / `Connection`；Caddy 默认支持。 |
+| 跨域静态页能打开，但 join 失败（CORS 报错） | matchmake HTTP 的预检 / `Access-Control-*` 头被反代拦截 | 按 5.4 放行 `OPTIONS /matchmake/*` 并透传 `Access-Control-*`。 |
 | HTTPS 页面控制台报 Mixed Content | 用了 `ws://` | 改成 `wss://`。 |
 | 两个浏览器互相看不见 | 一个进了不同端口/服务，或仍在单人模式 | 两个标签都看状态栏在线人数；`/health` 的 `online` 应随进入增加。 |
 | 容器启动即退出 | `PORT` 非法或端口被占用 | `docker logs <id>`；`PORT` 用 1–65535 的整数；`docker run` 的 `-p` 宿主端口冲突时换一个。 |
 | 重连后座位/身份没了 | 进程重启，内存状态清零 | 预期行为，当前不做持久化。 |
-| `ALLOW_TELEPORT=1` 没看到效果 | 只注入了全局变量，发布构建默认不创建调试钩子 | 见第 2 节说明；调试请用 dev 构建或 SDK `debug: true`。 |
+| `ALLOW_TELEPORT=1` 没看到效果 | 该变量为 S2b 预留，当前发布构建不消费 | 预期行为；调试请用 dev 构建或 SDK `debug: true`。 |
 | 镜像构建卡在 `npm ci` | 网络 / npm registry | 配置镜像源或代理后重试；Node 22 与 lockfile 必须匹配。 |
 
 快速自检：

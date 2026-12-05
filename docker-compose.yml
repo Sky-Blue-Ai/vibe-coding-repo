@@ -16,7 +16,8 @@ services:
     environment:
       PORT: "3000"
       OFFICE_HOST: "0.0.0.0"
-      # 1 = 在返回的 index.html 中注入 window.F11_ALLOW_TELEPORT = true（调试用，默认关闭）。
+      # 为 S2b 传送预留：1 = 在 index.html 注入 window.F11_ALLOW_TELEPORT = true。
+      # 当前发布构建不消费该变量，开启后没有可见效果；默认关闭。
       ALLOW_TELEPORT: "${ALLOW_TELEPORT:-0}"
     restart: unless-stopped
     init: true

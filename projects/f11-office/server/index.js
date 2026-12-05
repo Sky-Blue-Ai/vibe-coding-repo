@@ -13,16 +13,16 @@ const development = process.argv.includes('--dev');
 const host = process.env.OFFICE_HOST || (development ? '127.0.0.1' : '0.0.0.0');
 const port = Number.parseInt(process.env.PORT ?? '', 10) || (development ? 5173 : 3000);
 // 自托管调试开关：默认关闭。开启后生产服务会在返回的 index.html 里注入
-// window.F11_ALLOW_TELEPORT = true，供部署方按需打开前端调试钩子（见 DEPLOY.md）。
+// window.F11_ALLOW_TELEPORT = true。该全局变量为 S2b 传送功能预留，
+// 当前发布构建不消费它（注入后没有可见效果）；见 DEPLOY.md。
 const allowTeleport = /^(1|true|yes|on)$/i.test(String(process.env.ALLOW_TELEPORT ?? '').trim());
 // 测试 / 集成脚本会在没有 dist 的目录里直接启动服务，探测不应因此崩溃。
 const distDir = fileURLToPath(new URL('../dist/', import.meta.url));
 
+// 探针只暴露房间规模与可加入状态，不返回 roomId 等内部标识。
 function roomSnapshot(room) {
   return {
-    roomId: room.roomId,
     clients: Number(room.clients ?? 0),
-    maxClients: Number(room.maxClients ?? 0),
     locked: Boolean(room.locked),
   };
 }
@@ -58,10 +58,11 @@ const game = new Server({
       try {
         response.json(await healthPayload());
       } catch (error) {
+        // 探针不向调用方泄露内部错误细节；排查信息只写服务端日志。
+        console.error('/health 房间查询失败', error);
         response.status(503).json({
           ok: false,
           status: 'error',
-          error: String(error?.message ?? error),
           schemaVersion,
           configHash,
           buildVersion,

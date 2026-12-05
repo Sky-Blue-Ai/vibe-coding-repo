@@ -122,7 +122,7 @@ docker compose up -d --build
 
 页面 <http://localhost:3000/>，探针 `GET /health` 返回 200、在线人数、房间状态与 `configHash` / `buildVersion`。镜像用 Node 22 多阶段构建：Vite 产物 + 仅生产依赖，以非 root 的 `node` 用户运行。容器重启后房间状态清空，访客重新进入即可（不要求身份保持）。
 
-环境变量：`PORT`（默认 3000）、`OFFICE_HOST`（默认 0.0.0.0）、`ALLOW_TELEPORT`（默认关闭）。静态托管 + 独立 WS 服务、HTTPS / `wss://`、CORS 边界与故障排查见 [`projects/f11-office/DEPLOY.md`](projects/f11-office/DEPLOY.md)。
+环境变量：`PORT`（默认 3000）、`OFFICE_HOST`（默认 0.0.0.0）、`ALLOW_TELEPORT`（默认关闭；为 S2b 传送预留，当前发布构建不消费）。静态托管 + 独立 WS 服务、HTTPS / `wss://`、CORS 边界与故障排查见 [`projects/f11-office/DEPLOY.md`](projects/f11-office/DEPLOY.md)。
 
 场景右下角的「去接待区」「去茶水间」是两个区域快捷按钮：点击后复用 A* 寻路把角色带到对应区域中心。
 

@@ -1,0 +1,90 @@
+name: Docker image
+
+on:
+  pull_request:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: Build and smoke-test image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: projects/f11-office/package-lock.json
+      # 冒烟脚本用 @colyseus/sdk（devDependency）发起真实 join。
+      - name: Install client dependencies
+        working-directory: projects/f11-office
+        run: npm ci --no-audit --no-fund
+      - name: Build image
+        run: docker build --tag f11-office:ci .
+      - name: Record image size
+        run: |
+          SIZE_BYTES=$(docker image inspect f11-office:ci --format '{{.Size}}')
+          {
+            echo "### f11-office image"
+            echo ""
+            echo "- Size: ${SIZE_BYTES} bytes ($(numfmt --to=iec "${SIZE_BYTES}"))"
+            echo ""
+            echo '```'
+            docker images f11-office:ci
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          docker images f11-office:ci
+      - name: Run container
+        run: |
+          docker run --detach --name f11-office-ci --publish 3000:3000 f11-office:ci
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent --show-error http://127.0.0.1:3000/health > /tmp/f11-health.json; then
+              cat /tmp/f11-health.json
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::/health 未在 40 秒内就绪"
+          docker logs f11-office-ci
+          exit 1
+      - name: Assert /health shape and client join
+        working-directory: projects/f11-office
+        run: node scripts/check-docker.mjs --url http://127.0.0.1:3000
+      - name: Container logs
+        if: failure()
+        run: docker logs f11-office-ci || true
+      - name: Stop container
+        if: always()
+        run: docker rm --force f11-office-ci || true
+
+  ignore-scripts-build:
+    name: Clean install with --ignore-scripts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: projects/f11-office/package-lock.json
+      # 复验 vite / esbuild / rolldown 的原生二进制不依赖包内生命周期脚本：
+      # 干净 node_modules + --ignore-scripts 之后仍能完成生产构建。
+      - name: Install without lifecycle scripts
+        working-directory: projects/f11-office
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Vite build on clean tree
+        working-directory: projects/f11-office
+        run: npm run build
+      - name: Check build output
+        run: |
+          test -f projects/f11-office/dist/index.html
+          test -n "$(find projects/f11-office/dist/assets -type f -name '*.js' -print -quit)"

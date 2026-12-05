@@ -10,19 +10,20 @@
     "test": "node --test test",
     "test:leak": "node scripts/headless-leak.mjs",
     "test:sdk": "node scripts/headless-sdk-lifecycle.mjs",
-    "test:sdk-events": "node scripts/headless-sdk-events.mjs"
+    "test:sdk-events": "node scripts/headless-sdk-events.mjs",
+    "check:docker": "node scripts/check-docker.mjs"
   },
   "private": true,
   "type": "module",
   "dependencies": {
     "@colyseus/core": "^0.18.30",
     "@colyseus/schema": "^5.0.52",
-    "@colyseus/sdk": "^0.18.10",
     "@colyseus/ws-transport": "^0.18.5",
-    "express": "^5.3.0",
-    "three": "^0.187.0"
+    "express": "^5.3.0"
   },
   "devDependencies": {
+    "@colyseus/sdk": "^0.18.10",
+    "three": "^0.187.0",
     "vite": "^8.4.1"
   }
 }

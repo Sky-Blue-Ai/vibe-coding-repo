@@ -11,5 +11,5 @@ public
 projects/f11-office/test
 projects/f11-office/scripts
 projects/f11-office/*.md
-.env
-.env.*
+**/.env
+**/.env*

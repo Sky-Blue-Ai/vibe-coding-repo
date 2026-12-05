@@ -37,9 +37,17 @@ COPY projects/f11-office/package.json projects/f11-office/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund --ignore-scripts \
     && npm cache clean --force
 
-# 服务端运行时除 dist 外还需要读取：server/、src/（配置加载 / 规则纯函数）、config/scenes。
+# 服务端运行时除 dist 外只需要配置加载 / 规则纯函数这一小部分 src，
+# 不复制 three / 浏览器渲染等前端源码（这些只在 build 阶段参与打包）。
 COPY --chown=node:node projects/f11-office/server ./server
-COPY --chown=node:node projects/f11-office/src ./src
+COPY --chown=node:node projects/f11-office/src/layout.js \
+     projects/f11-office/src/version.js \
+     projects/f11-office/src/interact.js \
+     projects/f11-office/src/roomRules.js \
+     projects/f11-office/src/visitor.js \
+     projects/f11-office/src/navigation.js \
+     ./src/
+COPY --chown=node:node projects/f11-office/src/config ./src/config
 COPY --chown=node:node projects/f11-office/config ./config
 COPY --from=build --chown=node:node /app/projects/f11-office/dist ./dist
 
