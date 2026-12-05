@@ -1,0 +1,23 @@
+# f11-office 单机自托管示例：一条命令启动页面 + WebSocket 房间服务。
+#   docker compose up -d --build
+#   open http://localhost:3000/         # 页面
+#   curl http://localhost:3000/health   # 探针
+#
+# 端口映射、环境变量与 HTTPS 反代见 projects/f11-office/DEPLOY.md。
+services:
+  f11-office:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: f11-office:local
+    ports:
+      # 宿主机端口可用 F11_PORT 覆盖；容器内始终监听 3000。
+      - "${F11_PORT:-3000}:3000"
+    environment:
+      PORT: "3000"
+      OFFICE_HOST: "0.0.0.0"
+      # 为 S2b 传送预留：1 = 在 index.html 注入 window.F11_ALLOW_TELEPORT = true。
+      # 当前发布构建不消费该变量，开启后没有可见效果；默认关闭。
+      ALLOW_TELEPORT: "${ALLOW_TELEPORT:-0}"
+    restart: unless-stopped
+    init: true
