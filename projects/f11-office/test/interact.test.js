@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createInteractRateLimiter, defaultInteractState, interactAction, interactObjectOrder,
-  interactObjects, interactionRadius, interactRadiusOf, nextInteractState,
-  validateInteract, withinInteractRange,
+  createInteractRateLimiter, defaultInteractStateFor, interactAction, interactObjectOrder,
+  interactObjects, interactionRadius, interactRadiusOf, mergeInteractState, nextInteractState,
+  sameInteractState, validateInteract, withinInteractRange,
 } from '../src/interact.js';
 
 // B4：服务端 interact 校验（白名单 / 动作 / 距离 / 限流）都是纯函数，
@@ -20,7 +20,13 @@ test('interact whitelist contains exactly the four office objects', () => {
     assert.ok(object.center.every(Number.isFinite));
   }
   assert.equal(interactionRadius, 2.0);
-  assert.deepEqual(defaultInteractState, { lightsOn: true, screenLowered: false });
+  // 初始值来自配置的 interactables[].initial（灯打开、投影幕升起）。
+  assert.equal(interactObjects.lights.initial, true);
+  assert.equal(interactObjects.screen.initial, false);
+  // 状态表按 objectId 泛化：只有 kind=state 的物件有初始值。
+  assert.deepEqual(defaultInteractStateFor('office'), { lights: true, screen: false });
+  assert.deepEqual(defaultInteractStateFor('office-2f'), { lights: true });
+  assert.deepEqual(defaultInteractStateFor('rooftop'), {});
 });
 
 test('validateInteract accepts whitelisted objects from their own center', () => {
@@ -83,17 +89,42 @@ test('per-object radius from config overrides the 2m default on client and serve
   assert.equal(interactRadiusOf({ center: [centerX, centerZ] }, interactionRadius), interactionRadius);
 });
 
-test('nextInteractState toggles persistent objects only', () => {
-  let state = { ...defaultInteractState };
+test('nextInteractState toggles any declared state object independently', () => {
+  let state = defaultInteractStateFor('office');
   state = nextInteractState(state, 'lights');
-  assert.deepEqual(state, { lightsOn: false, screenLowered: false });
+  assert.deepEqual(state, { lights: false, screen: false });
   state = nextInteractState(state, 'screen');
-  assert.deepEqual(state, { lightsOn: false, screenLowered: true });
+  assert.deepEqual(state, { lights: false, screen: true });
   state = nextInteractState(state, 'lights');
-  assert.deepEqual(state, { lightsOn: true, screenLowered: true });
-  // 咖啡机 / 饮水机不改变持久状态，返回同一个对象。
+  assert.deepEqual(state, { lights: true, screen: true });
+  // 两个物件互不影响：只翻转目标键，其余键保持原值。
+  assert.deepEqual(nextInteractState({ lights: true, screen: false }, 'screen'), {
+    lights: true, screen: true,
+  });
+  // 咖啡机 / 饮水机（pulse）与未声明键不改变持久状态，返回同一个对象。
   assert.equal(nextInteractState(state, 'coffee'), state);
   assert.equal(nextInteractState(state, 'water'), state);
+  assert.equal(nextInteractState(state, 'exhibit-7'), state);
+  // 天台没有 state 物件：toggle 不会凭空创建键。
+  const rooftop = defaultInteractStateFor('rooftop');
+  assert.equal(nextInteractState(rooftop, 'lights'), rooftop);
+});
+
+test('mergeInteractState keeps only declared state keys and is identity on no-op', () => {
+  const state = defaultInteractStateFor('office');
+  // 未声明物件（含原型的 toString）不会写进状态表。
+  assert.equal(mergeInteractState(state, { coffee: true, toString: true }, 'office'), state);
+  assert.deepEqual(mergeInteractState(state, { lights: false, coffee: true }, 'office'), {
+    lights: false, screen: false,
+  });
+  // 非布尔值同样忽略。
+  assert.equal(mergeInteractState(state, { lights: 'off' }, 'office'), state);
+  // 同一份快照重复应用是 identity，供联机 15Hz schema 去重使用。
+  assert.equal(mergeInteractState(state, { lights: true, screen: false }, 'office'), state);
+  assert.equal(sameInteractState(state, { lights: true, screen: false }), true);
+  assert.equal(sameInteractState(state, { lights: false, screen: false }), false);
+  assert.equal(sameInteractState(undefined, {}), false);
+  assert.equal(sameInteractState({}, {}), true);
 });
 
 test('rate limiter allows four interactions per sliding second per client', () => {

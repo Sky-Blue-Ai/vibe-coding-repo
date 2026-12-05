@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultInteractState } from '../src/interact.js';
+import { defaultInteractStateFor } from '../src/interact.js';
 import {
   applyInteractState, localInteractResponse, syncSceneInteractState,
 } from '../src/interactView.js';
@@ -22,29 +22,32 @@ function recorder() {
 
 test('applyInteractState only calls setters for fields that actually changed', () => {
   const { calls, lighting, features } = recorder();
-  const previous = { ...defaultInteractState };
+  const previous = { ...defaultInteractStateFor('office') };
 
-  const lightsOff = applyInteractState(previous, { lightsOn: false }, { lighting, features });
-  assert.deepEqual(lightsOff, { lightsOn: false, screenLowered: false });
+  const lightsOff = applyInteractState(previous, { lights: false }, { lighting, features });
+  assert.deepEqual(lightsOff, { lights: false, screen: false });
   assert.deepEqual(calls, [['interior', false], ['lights', false]]);
 
   calls.length = 0;
-  const lowered = applyInteractState(lightsOff, { screenLowered: true }, { lighting, features });
-  assert.deepEqual(lowered, { lightsOn: false, screenLowered: true });
+  const lowered = applyInteractState(lightsOff, { screen: true }, { lighting, features });
+  assert.deepEqual(lowered, { lights: false, screen: true });
   assert.deepEqual(calls, [['lowered', true, false]], 'runtime change should animate, not snap');
 
   // 服务端 schema 回显与广播内容相同：状态未变，既不新建对象也不重复动画。
   calls.length = 0;
-  const again = applyInteractState(lowered, { lightsOn: false, screenLowered: true }, { lighting, features });
+  const again = applyInteractState(lowered, { lights: false, screen: true }, { lighting, features });
   assert.equal(again, lowered);
   assert.deepEqual(calls, []);
 });
 
-test('applyInteractState ignores missing fields and null state', () => {
+test('applyInteractState ignores missing fields, unknown objects and null state', () => {
   const { calls, lighting, features } = recorder();
-  const previous = { lightsOn: true, screenLowered: true };
+  const previous = { lights: true, screen: true };
   assert.equal(applyInteractState(previous, null, { lighting, features }), previous);
   assert.equal(applyInteractState(previous, {}, { lighting, features }), previous);
+  // 未声明的物件 / 非布尔值不会进入状态表，也不会触发视觉。
+  assert.equal(applyInteractState(previous, { coffee: true, toString: true }, { lighting, features }), previous);
+  assert.equal(applyInteractState(previous, { lights: 'off' }, { lighting, features }), previous);
   assert.deepEqual(calls, []);
 });
 
@@ -52,7 +55,7 @@ test('loadScene restore is unconditional and snaps the projector immediately', (
   const { calls, lighting, features } = recorder();
   // 单机切到天台再切回办公室：投影幕是降下的，新场景没有旧视觉，
   // 必须直接对齐，而不是依赖 toggle / 联机状态。
-  syncSceneInteractState({ lightsOn: false, screenLowered: true }, { lighting, features });
+  syncSceneInteractState({ lights: false, screen: true }, { lighting, features });
   assert.deepEqual(calls, [
     ['interior', false],
     ['lights', false],
@@ -60,12 +63,17 @@ test('loadScene restore is unconditional and snaps the projector immediately', (
   ]);
 
   calls.length = 0;
-  syncSceneInteractState({ lightsOn: true, screenLowered: false }, { lighting, features });
+  syncSceneInteractState({ lights: true, screen: false }, { lighting, features });
   assert.deepEqual(calls, [
     ['interior', true],
     ['lights', true],
     ['lowered', false, true],
   ]);
+
+  // 天台没有状态物件：无条件调用是安全的，不应触发任何视觉。
+  calls.length = 0;
+  syncSceneInteractState({}, { lighting, features });
+  assert.deepEqual(calls, []);
 });
 
 test('online pulses are not played optimistically; offline they are', () => {
@@ -77,4 +85,14 @@ test('online pulses are not played optimistically; offline they are', () => {
   assert.deepEqual(localInteractResponse('lights', { online: true }), { playPulse: false, applyState: true });
   assert.deepEqual(localInteractResponse('screen', { online: false }), { playPulse: false, applyState: true });
   assert.deepEqual(localInteractResponse('desk', { online: true }), { playPulse: false, applyState: false });
+
+  // 2F 的 lights 也按当前场景解析；1F 的 coffee 不能被 2F 场景误判。
+  assert.deepEqual(
+    localInteractResponse('lights', { online: true, sceneId: 'office-2f' }),
+    { playPulse: false, applyState: true },
+  );
+  assert.deepEqual(
+    localInteractResponse('coffee', { online: true, sceneId: 'office-2f' }),
+    { playPulse: false, applyState: false },
+  );
 });

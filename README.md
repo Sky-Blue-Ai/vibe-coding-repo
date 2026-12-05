@@ -136,7 +136,7 @@ docker compose up -d --build
 
 ### C4：楼层与电梯
 
-1F 北墙与 2F 电梯厅各有一部电梯。走到电梯约 2m 内，光标会提示「乘电梯去 2F / 1F」，点击即切换楼层；距离过远会提示先走近。单机走本地场景切换，联机完全复用 C3 的 `switch-scene`（同样的冷却、出生点校验与 loading 输入冻结），服务端没有新增协议。小地图卡片右上角显示当前楼层徽标（1F / 2F / 天台），场景按钮栏也保留「2F」直达入口。2F 的座位、灯光（`sceneStates['office-2f']`）与互动广播按场景分组，与 1F / 天台互不影响。电梯的 2m 距离只是客户端体验约束（走近才有楼层提示），不是权限限制：场景按钮本身仍允许任意场景直达，真正的切换校验在服务端 `switch-scene`（白名单 / 冷却 / 出生点）。完整说明与验证脚本见 `projects/f11-office/C4-FLOORS.md`。
+1F 北墙与 2F 电梯厅各有一部电梯。走到电梯约 2m 内，光标会提示「乘电梯去 2F / 1F」，点击即切换楼层；距离过远会提示先走近。单机走本地场景切换，联机完全复用 C3 的 `switch-scene`（同样的冷却、出生点校验与 loading 输入冻结），服务端没有新增协议。小地图卡片右上角显示当前楼层徽标（1F / 2F / 天台），场景按钮栏也保留「2F」直达入口。2F 的座位、灯光（`sceneStates.get('office-2f').objects`）与互动广播按场景分组，与 1F / 天台互不影响。电梯的 2m 距离只是客户端体验约束（走近才有楼层提示），不是权限限制：场景按钮本身仍允许任意场景直达，真正的切换校验在服务端 `switch-scene`（白名单 / 冷却 / 出生点）。完整说明与验证脚本见 `projects/f11-office/C4-FLOORS.md`。
 
 ### B4：物件互动多人同步
 
@@ -146,7 +146,7 @@ docker compose up -d --build
 - 角色与物件中心距离 ≤ 2.0m（与客户端本地判定共用 `src/interact.js` 的中心点）；
 - 每客户端 1 秒最多 4 次，超限丢弃并回一条 `interact-result { accepted: false, reason: 'rate-limit' }`。
 
-灯开/关与投影幕升/降写在房间 schema 的 `sceneStates` 里，按 `sceneId` 分组（如 `sceneStates.get('office')`），新玩家加入即拿到快照，刷新页面也会恢复；状态变更与咖啡机/饮水机的 pulse 事件只广播给同场景玩家。互动校验也只接受玩家当前场景的物件与坐标，天台玩家不会操作到办公室的灯。服务端拒绝时客户端用返回的该场景状态回滚乐观更新；单机模式（静态托管连不上服务）保持原行为：只在本地播放，不同步。
+灯开/关与投影幕升/降写在房间 schema 的 `sceneStates` 里，按 `sceneId` 分组（如 `sceneStates.get('office').objects`），新玩家加入即拿到快照，刷新页面也会恢复；状态变更与咖啡机/饮水机的 pulse 事件只广播给同场景玩家。S1c 起状态表按配置物件 id 泛化（`{ lights, screen }`，2F 只有 `lights`，天台为空表），不再固定两个布尔字段。互动校验也只接受玩家当前场景的物件与坐标，天台玩家不会操作到办公室的灯。服务端拒绝时客户端用返回的该场景状态回滚乐观更新；单机模式（静态托管连不上服务）保持原行为：只在本地播放，不同步。
 
 验证脚本（都会自己启服务、结束关闭）：
 
@@ -182,8 +182,8 @@ node scripts/headless-multi-scene.mjs --port 5216 --report /tmp/c3.json --screen
 `scenes` / `sceneOrder` / `seatsById` / `desks` / `rooftopLayout` 等旧具名常量，
 所以 `office.js` / `roof.js` / `floor2.js` / `zones.js` 的几何逻辑与视觉不变。
 `src/interact.js` 的 `interactObjectsByScene` 同样从各场景的
-`zones[].interactables` 派生，`validateInteract` / `nextInteractState` /
-限流器等纯函数保持不变。
+`zones[].interactables` 派生，`validateInteract` / 限流器等纯函数保持不变；
+`nextInteractState` 在 S1c 泛化为按 `objectId` toggle。
 
 **新增纯数据场景**：在 `config/scenes/` 加一份通过 v1 校验的 JSON，把文件登记到
 `src/layout.js` 的 `sceneSources`（顺序即 `sceneOrder`），并让场景 / 区域用
@@ -218,15 +218,35 @@ node scripts/headless-multi-scene.mjs --port 5216 --report /tmp/c3.json --screen
 | `interactable.radius` | 配置（可选） | 缺省 2m；客户端 `aim()` 与服务端 `validateInteract()` 共用。电梯例外，固定 2m。 |
 | `spawn` 与 `destinations.entry` | 配置 | 加载时断言 `spawn === entry.point`，不一致直接报错。 |
 | 电梯网络（`elevators`） | 代码 | v1 尚无电梯坐标；目标场景与 label 由场景数据派生。 |
-| 互动持久状态键（`lights` / `screen`） | 代码 | `nextInteractState` 固定映射；JSON 只声明 kind / actions。 |
+| 互动持久状态键与初始值 | 配置 | `interactables[].id` 即状态键；`kind: "state"` 的 `initial` 决定初始值（S1c）。 |
 | builder 材质、灯光、装饰、程序化模型 | 代码 | 本阶段不数据化（视觉不变）。 |
 
 服务端 `/health` 的 `configHash` / `buildVersion` 便于确认静态前端与房间服务
 是否来自同一份配置和同一版代码。
 
 > 阶段 1 仍保留在代码侧的字段：电梯网络（`elevators`，只有 id / label，没有
-> 坐标，v1 schema 尚未覆盖）、灯的持久状态键（`nextInteractState` 按
-> `lights` / `screen` 固定映射）、以及各 builder 内部的材质 / 灯光 / 装饰细节。
+> 坐标，v1 schema 尚未覆盖）、以及各 builder 内部的材质 / 灯光 / 装饰细节。
+> 灯的持久状态键自 S1c 起也来自配置（见下节）。
+
+### S1c：互动状态泛化
+
+服务端 `SceneState` 从固定的 `lightsOn` / `screenLowered` 改为按 `objectId`
+索引的状态表（`objects: t.map('boolean')`，已用 `@colyseus/schema` 5.0.52
+验证 `t.map('boolean')` 合法；0.18 的 `t.map(t.boolean())` 写法反而会抛错）。
+配置里每个 `kind: "state"` 的互动物件对应一个键，`interactables[].initial`
+声明初始值（灯 `true`、投影幕 `false`）；未声明默认 `false`。
+
+- 服务端：`interact` 对当前场景的 state 物件做泛化 toggle，写 `sceneStates.
+  get(sceneId).objects`；`interact-result` 失败时仍回带完整状态表供客户端回滚。
+- 客户端：`sceneInteractStates[sceneId]` 是同一形状的表；视觉映射按 objectId
+  注册（`lights` → 室内亮度 / 灯光，`screen` → 投影幕），未知状态物件只保存
+  不报错。单机 / 联机、join 快照、带 `sceneId` 的广播与限流 / 距离校验保持
+  原有行为；未在配置声明的物件 / 动作仍被 `unknown-object` /
+  `invalid-action` 拒绝。
+- 配置：新增展位 / 开关只需加 `interactables[]`（`kind: "state"` 可选
+  `initial`），不用改 Colyseus schema 或服务端白名单。
+- 兼容：调试命名空间保留 `lightsOn` / `screenLowered` 派生别名，现有 headless
+  脚本与宿主断言不需要重写；`state` 事件负载与 schema 快照本身用泛化状态表。
 > `tour` / `theme` 等字段已经写入 JSON 并通过校验，但当前 UI 尚未消费。
 
 ### 测试

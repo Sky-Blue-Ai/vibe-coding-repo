@@ -374,7 +374,8 @@
               "actions": [
                 "toggle"
               ],
-              "radius": 2
+              "radius": 2,
+              "initial": true
             }
           ],
           "map": {

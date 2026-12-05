@@ -26,11 +26,12 @@ const Player = schema({
   seatId: t.string(),
 });
 
-// 每个场景一份互动状态（灯 / 投影幕）；房间级只保留玩家表。
-// 新玩家加入时会随 schema 快照拿到全部场景状态，客户端只读取自己所在场景。
+// 每个场景一份互动状态表：objectId → boolean（灯 / 投影幕以及未来的展位）。
+// 物件与初始值来自 config/scenes/*.json 的 zones[].interactables（kind=state）；
+// 新增物件只要改配置，不需要改 schema。新玩家加入时会随 schema 快照拿到
+// 全部场景状态，客户端只读取自己所在场景。
 const SceneState = schema({
-  lightsOn: t.boolean(),
-  screenLowered: t.boolean(),
+  objects: t.map('boolean'),
 });
 
 const OfficeState = schema({
@@ -60,9 +61,14 @@ export class OfficeRoom extends Room {
   onCreate() {
     this.state.configHash = configHash;
     this.state.buildVersion = buildVersion;
-    // 灯默认打开、投影幕默认升起；房间常驻（autoDispose=false），刷新后仍是同一份状态。
+    // 物件初始值来自场景配置（灯 initial:true，投影幕 false 等）；
+    // 房间常驻（autoDispose=false），刷新后仍是同一份状态。
     for (const sceneId of sceneOrder) {
-      this.state.sceneStates.set(sceneId, new SceneState(sceneStateDefaults()));
+      const sceneState = new SceneState();
+      for (const [objectId, value] of Object.entries(sceneStateDefaults(sceneId))) {
+        sceneState.objects.set(objectId, value);
+      }
+      this.state.sceneStates.set(sceneId, sceneState);
     }
     this.interactLimiter = createInteractRateLimiter();
 
@@ -148,7 +154,8 @@ export class OfficeRoom extends Room {
     });
 
     // 物件互动：服务端按自己保存的 pose 判定距离，并且只接受玩家当前场景的物件。
-    // 灯 / 投影幕写入该场景的状态并广播给同场景玩家；咖啡机 / 饮水机只广播一次动画事件。
+    // kind=state 的物件写入该场景的状态表并广播给同场景玩家；pulse 物件只广播
+    // 一次动画事件。状态表是泛化的 objectId → boolean，不再针对灯 / 投影幕写死。
     this.onMessage('interact', (client, message) => {
       const player = this.state.players.get(client.sessionId);
       if (!player) return;
@@ -156,10 +163,12 @@ export class OfficeRoom extends Room {
       const objectId = message?.objectId;
       const action = message?.action;
       const sceneState = this.state.sceneStates.get(sceneId);
-      const state = () => ({
-        lightsOn: sceneState?.lightsOn ?? true,
-        screenLowered: sceneState?.screenLowered ?? false,
-      });
+      // 快照包含配置声明的全部 state 物件；拒绝消息也带它，客户端可据此回滚。
+      const state = () => {
+        const snapshot = { ...sceneStateDefaults(sceneId) };
+        sceneState?.objects?.forEach?.((value, id) => { snapshot[id] = value; });
+        return snapshot;
+      };
       const reject = reason => client.send('interact-result', {
         sceneId, objectId, action, accepted: false, reason, state: state(),
       });
@@ -167,11 +176,13 @@ export class OfficeRoom extends Room {
       const check = validateInteract({ sceneId, objectId, action, x: player.x, z: player.z });
       if (!check.ok) return reject(check.reason);
       if (check.object.kind === 'state') {
-        const next = nextInteractState(state(), objectId);
-        sceneState?.assign({ lightsOn: next.lightsOn, screenLowered: next.screenLowered });
+        const current = state();
+        const next = nextInteractState(current, objectId);
+        // 只写当前物件；state 表里没有的键不会被凭空创建。
+        if (next !== current) sceneState?.objects?.set(objectId, next[objectId]);
         // 只推给同场景玩家：天台玩家不会看到办公室的灯 / 投影幕变化。
         this.broadcastToScene(sceneId, 'interact', {
-          sceneId, objectId, action, state: state(), sessionId: client.sessionId,
+          sceneId, objectId, action, state: next, sessionId: client.sessionId,
         });
       } else {
         this.broadcastToScene(sceneId, 'interact', {

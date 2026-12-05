@@ -158,11 +158,13 @@ test('2F lights are validated and stored per scene', () => {
     sceneId: 'rooftop', objectId: 'lights', action: 'toggle', x: lights.center[0], z: lights.center[1],
   }).reason, 'unknown-object');
 
-  const officeState = { lightsOn: true, screenLowered: false };
-  const floor2State = { lightsOn: true, screenLowered: false };
+  const officeState = { lights: true, screen: false };
+  const floor2State = { lights: true };
   const nextFloor2 = nextInteractState(floor2State, 'lights');
-  assert.deepEqual(nextFloor2, { lightsOn: false, screenLowered: false });
-  assert.deepEqual(officeState, { lightsOn: true, screenLowered: false }, '2F toggle must not touch 1F');
+  assert.deepEqual(nextFloor2, { lights: false });
+  assert.deepEqual(officeState, { lights: true, screen: false }, '2F toggle must not touch 1F');
+  // 2F 没有投影幕：即使消息伪造了 screen 键也不会写进状态表。
+  assert.deepEqual(nextInteractState(floor2State, 'screen'), floor2State);
 });
 
 test('elevator trips reuse the C3 scene switch rules', () => {

@@ -13,7 +13,7 @@ export const interactionRadius = 2.0;
 export const interactionRate = { max: 4, windowMs: 1000 };
 
 // 把 v1 的 interactable 适配成运行时对象。center / kind / actions 与旧常量同形；
-// radius 若在配置里显式给出就保留，供 validateInteract 使用。
+// radius / initial 若在配置里显式给出就保留，分别供距离校验与状态初始化使用。
 function interactObjectOf(item) {
   const object = {
     label: item.label,
@@ -22,6 +22,7 @@ function interactObjectOf(item) {
     actions: item.actions,
   };
   if (item.radius !== undefined) object.radius = item.radius;
+  if (item.initial !== undefined) object.initial = item.initial;
   return object;
 }
 
@@ -47,8 +48,16 @@ export function interactObjectsFor(sceneId = 'office') {
   return interactObjectsByScene[sceneId] ?? {};
 }
 
-// 灯默认打开、投影幕默认升起，与服务端房间的初始状态一致。
-export const defaultInteractState = Object.freeze({ lightsOn: true, screenLowered: false });
+// 每个场景的持久状态表：objectId → boolean。只有 kind=state 的物件有状态；
+// 初始值来自配置 interactables[].initial，未声明时默认 false。灯在场景 JSON
+// 里显式 initial: true，投影幕为 false（升起），与服务端房间初始化一致。
+export function defaultInteractStateFor(sceneId = 'office') {
+  return Object.fromEntries(
+    Object.entries(interactObjectsFor(sceneId))
+      .filter(([, object]) => object.kind === 'state')
+      .map(([objectId, object]) => [objectId, object.initial === true]),
+  );
+}
 
 export function interactAction(objectId, sceneId = 'office') {
   return interactObjectsFor(sceneId)[objectId]?.actions[0] ?? '';
@@ -83,11 +92,35 @@ export function validateInteract({ sceneId = 'office', objectId, action, x, z, r
   return { ok: true, object };
 }
 
-// 只有灯与投影幕有持久状态；咖啡机 / 饮水机是一次性事件。
+// 泛化 toggle：状态表里已有的物件才翻转，未知 / 一次性物件原样返回。
+// 调用方（服务端 / 客户端）都先通过 validateInteract 确认物件与动作。
 export function nextInteractState(state, objectId) {
-  if (objectId === 'lights') return { ...state, lightsOn: !state.lightsOn };
-  if (objectId === 'screen') return { ...state, screenLowered: !state.screenLowered };
-  return state;
+  if (!state || typeof objectId !== 'string') return state;
+  if (!Object.hasOwn(state, objectId) || typeof state[objectId] !== 'boolean') return state;
+  return { ...state, [objectId]: !state[objectId] };
+}
+
+// 只合并当前场景声明过的 state 物件；服务端广播里多出来的键一律忽略，
+// 防止旧客户端 / 伪造消息把未知物件写进本地状态表。
+export function mergeInteractState(previous, state, sceneId = 'office') {
+  if (!state || typeof state !== 'object') return previous;
+  const known = defaultInteractStateFor(sceneId);
+  let next = previous;
+  for (const objectId of Object.keys(known)) {
+    const value = state[objectId];
+    if (typeof value !== 'boolean' || value === previous[objectId]) continue;
+    if (next === previous) next = { ...previous };
+    next[objectId] = value;
+  }
+  return next;
+}
+
+// 两张状态表是否相同；联机 schema 每帧都会推送，用它避免重复触发界面。
+export function sameInteractState(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(key => a[key] === b[key]);
 }
 
 // 滑动窗口限流器；now 可注入，便于单元测试。
