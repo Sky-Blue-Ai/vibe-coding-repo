@@ -1,6 +1,7 @@
-# f11-office SDK（S2a）
+# f11-office SDK（S2a / S2b）
 
-把「页面加载即启动」的 `main.js` 拆成可嵌入的核心：宿主创建、监听、销毁。
+把「页面加载即启动」的 `main.js` 拆成可嵌入的核心：宿主创建、监听、销毁，
+并通过宿主命令控制空间（改名 / 切场景 / 传送）。
 
 ```js
 import { createSpace } from './src/sdk/createSpace.js';
@@ -16,6 +17,13 @@ space.on('status', ({ text }) => console.log('联机状态', text));
 space.on('error', ({ code, message }) => console.warn(code, message));
 
 console.log(space.getState()); // { sceneId, sceneLabel, self, peerCount, onlineCount, online, destroyed }
+
+// S2b 宿主命令：成功 resolve，失败 reject 带可读 code 的 Error。
+await space.setName('新名字');
+await space.switchScene('rooftop');
+await space.teleport({ sceneId: 'rooftop', x: 2.8, z: 2.7 })
+  .catch(error => console.warn(error.code, error.message)); // 联机默认 not-authorized
+
 space.destroy();               // 释放 renderer / 监听器 / 网络 / 定时器 / SDK 插入的 DOM；可重复调用
 ```
 
@@ -38,6 +46,9 @@ space.destroy();               // 释放 renderer / 监听器 / 网络 / 定时�
 | `off(type, handler)` | 取消订阅。 |
 | `getState()` | `{ sceneId, sceneLabel, self, peerCount, onlineCount, online, destroyed }`。`self` 含 `name/sessionId/color/sceneId/x/z/heading/seatId`；`peerCount` 是不含自己的同场景人数（数字），`onlineCount` 是含自己的在线总数。不要与 `peers` 事件的列表负载混淆。 |
 | `destroy()` | 停止动画循环、离开房间并清空重连定时器、移除全部 DOM / window 监听、移除 SDK 插入的覆盖层节点、`disposeScene` + `renderer.dispose()` + `forceContextLoss()`，并断开闭包对场景图的引用。第一次返回 `true`，之后返回 `false`。 |
+| `setName(name)` | 改名并返回 `Promise<string>`（resolve 清洗后的名字）。联机时等服务端 `name-changed` ack；单机立即更新名字牌。同名房间其他人通过 schema 在 500ms 内看到新名字。 |
+| `switchScene(sceneId)` | 切换场景并返回 `Promise<{ sceneId, label }>`。复用现有 `switch-scene` 协议；成功的 Promise 在 `sceneChange` 事件应用后 resolve，失败只会 settle 一次。 |
+| `teleport({ sceneId, x, z })` | 传送并返回 `Promise<{ sceneId, x, z }>`。单机直接生效但必须可走；联机默认 `not-authorized`，仅服务端以 `ALLOW_TELEPORT=1` 启动时可用，坐标仍由服务端校验。 |
 
 ## 事件
 
@@ -63,9 +74,36 @@ space.destroy();               // 释放 renderer / 监听器 / 网络 / 定时�
   物件若要播放动画，只在这里按 objectId 添加 setter（签名
   `(value, { lighting, features, immediate })`）。**这是唯一注册点**；未注册的物件仍然
   会保存 / 同步状态，只是没有额外视觉，也不会抛错。
-- `peers` 只在同场景成员或座位变化时派发；15Hz 的位置 / 朝向同步不会触发。
+- `peers` 只在同场景成员、座位或名字变化时派发；15Hz 的位置 / 朝向同步不会触发。
 - `sceneChange` 在场景重建且服务端 ack 的出生点 / 座位重置完成后派发；宿主在回调里
   调用 `getState()` 得到的就是最终快照（初始场景加载不派发 `sceneChange`，由 `ready` 覆盖）。
+
+## 宿主命令（S2b）
+
+三个命令都返回 Promise；失败时 reject 的 `Error` 带 `code` 字段，错误码在客户端
+参数校验、服务端 ack、断线清理之间保持一致：
+
+| code | 触发 |
+| --- | --- |
+| `invalid-name` | 名字清洗后为空，或超过 12 个字符；不会静默截断。 |
+| `bad-scene` | `switchScene` / `teleport` 的目标场景不在 `sceneOrder` 白名单内。 |
+| `not-walkable` | 传送坐标含非有限值、越界或落在墙 / 家具内（按目标场景导航判定）。 |
+| `not-authorized` | 联机传送未开放：服务端未以 `ALLOW_TELEPORT=1` 启动，或页面未注入 `window.F11_ALLOW_TELEPORT`。 |
+| `unknown-scene` / `same-scene` / `too-frequent` / `scene-unwalkable` | `switchScene` 透传现有 `switch-scene` 的服务端拒绝原因。 |
+| `busy` / `switch-failed` / `disconnected` / `destroyed` | 本地并发、连接变化或实例销毁导致命令未能完成。 |
+
+- **setName**：服务端复用 join 的姓名清洗（NFC、去控制字符、合并空白），
+  写回 schema 后所有同房间客户端通过 state patch 更新；`name-changed` 同时是
+  发起者的 ack 与广播消息，非法名字只回给发起者且不改变状态。自己的名字牌
+  原地重绘，其他玩家的名字牌在 `peers` 同步时更新。
+- **switchScene**：与场景按钮 / 电梯共用 `switch-scene` 通道；成功时
+  `sceneChange` 事件与 Promise 各只触发一次，失败时只 reject 一次并保留原场景。
+  切换在途时的第二次调用返回 `busy`。
+- **teleport**：单机直接走到同一套 `teleportCheck`（场景白名单 + 导航可走）；
+  联机是否允许由**服务端** `ALLOW_TELEPORT` 决定，页面里的
+  `window.F11_ALLOW_TELEPORT` 只用于提前返回同样的 `not-authorized`，伪造它
+  不能让服务端执行传送。服务端通过后返回权威坐标；跨场景会释放原座位并重建场景。
+  传送在途时暂停 pose 上报，避免旧坐标覆盖刚确认的落点。
 
 ## 调试命名空间
 
@@ -85,6 +123,7 @@ npm test                   # 纯逻辑测试（含配置 golden、版本闸门�
 npm run test:leak          # 场景切换 5 次资源稳定（需本机 Chrome）
 npm run test:sdk           # 同页 createSpace → destroy 10 次 + 事件/幂等检查
 npm run test:sdk-events    # 联机 ready/join/peers/interact/sceneChange/status
+npm run test:sdk-commands  # S2b：改名延迟 / 非法名 / 默认拒绝传送 / ALLOW_TELEPORT=1 / ack 唯一
 ```
 
 ## 配置与代码边界（S1b）
@@ -121,4 +160,5 @@ npm run test:sdk-events    # 联机 ready/join/peers/interact/sceneChange/status
 ## 本切片不做
 
 - iframe / postMessage（S2c）。
-- `setTheme` / `teleport` 等宿主命令（S2b）。
+- `setTheme(tokens)`：stage-1 后续，待 S3a 的 `src/builders/theme.js` 合并后接入
+  （PR #13）。本切片不暴露该命令，也不在构建产物里保留占位实现。

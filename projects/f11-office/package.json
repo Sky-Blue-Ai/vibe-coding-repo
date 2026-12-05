@@ -1,6 +1,6 @@
 {
   "name": "f11-office-demo",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "scripts": {
     "dev": "node server/index.js --dev",
     "build": "vite build",
@@ -11,7 +11,8 @@
     "test:leak": "node scripts/headless-leak.mjs",
     "test:sdk": "node scripts/headless-sdk-lifecycle.mjs",
     "test:sdk-events": "node scripts/headless-sdk-events.mjs",
-    "check:docker": "node scripts/check-docker.mjs"
+    "check:docker": "node scripts/check-docker.mjs",
+    "test:sdk-commands": "node scripts/check-sdk-commands.mjs"
   },
   "private": true,
   "type": "module",

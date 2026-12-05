@@ -46,7 +46,7 @@ export function officeServer() {
 export function connectOffice(name, {
   sceneId: initialScene = 'office',
   onStatus, onJoin, onPeers, onSeatResult, onInteract, onInteractState, onInteractResult,
-  onSceneChange, onSceneError,
+  onSceneChange, onSceneError, onNameChanged, onTeleportResult,
   // 仅测试注入：默认用真实 Colyseus Client；生命周期测试用假 client 驱动
   // join / 初始 state / leave，不依赖网络与浏览器。
   createClient = url => new Client(url),
@@ -71,6 +71,9 @@ export function connectOffice(name, {
   let sceneAckPending = null;
   let room = null, online = false, lastPose = null, lastSent = -Infinity;
   let attempts = 0, retryTimer = null, connecting = false;
+  // 传送在途时不发送 15Hz pose：服务端已按传送坐标写入，旧坐标的后续
+  // pose 会把刚确认的位置覆盖回去。收到 teleport-result / 断线时清除。
+  let teleportPending = false;
   // stopped 只表示「不再重试 / 不再新连接」；disposed 表示 stop() 已经执行过
   // 一次性清理。二者分开后，版本不一致把 stopped 置位不会让后来的 stop()
   // 误以为自己已经清理过而直接 return。
@@ -100,6 +103,7 @@ export function connectOffice(name, {
     lastPose = null;
     sceneAckPending = null;
     pendingScene = null;
+    teleportPending = false;
     lastInteractState.clear();
     if (leaving) {
       leaving.removeAllListeners();
@@ -179,7 +183,7 @@ export function connectOffice(name, {
         if (sceneAckPending) {
           // schema 已经追上 ack 的目标场景后结束等待；旧值期间不做反向采纳。
           if (serverScene === sceneAckPending) sceneAckPending = null;
-        } else if (!pendingScene && serverScene !== activeScene) {
+        } else if (!pendingScene && !teleportPending && serverScene !== activeScene) {
           activeScene = serverScene;
           onSceneChange?.({
             sessionId: joined.sessionId,
@@ -263,6 +267,15 @@ export function connectOffice(name, {
         // 其他玩家切换场景：立即按新的 sceneId 过滤 peers。
         sync(joined.state);
       });
+      joined.onMessage('name-changed', message => {
+        if (!message || typeof message !== 'object') return;
+        onNameChanged?.(message);
+      });
+      joined.onMessage('teleport-result', message => {
+        if (!message || typeof message !== 'object') return;
+        teleportPending = false;
+        onTeleportResult?.(message);
+      });
       joined.onLeave(() => {
         // 旧房间的 leave 可能晚于新连接到达，别清掉新连接的 room。
         if (room !== joined) return;
@@ -270,6 +283,9 @@ export function connectOffice(name, {
         online = false;
         lastPose = null;
         sceneAckPending = null;
+        teleportPending = false;
+        onNameChanged?.({ disconnected: true });
+        onTeleportResult?.({ disconnected: true });
         // 断线期间本地互动不会发出去；重连后强制用服务端快照覆盖。
         lastInteractState.clear();
         if (pendingScene) {
@@ -307,7 +323,8 @@ export function connectOffice(name, {
     get switching() { return Boolean(pendingScene); },
     pose(x, z, heading, force = false) {
       // 切换确认前不发送旧场景坐标，避免服务端已换场景后接受错位 pose。
-      if (!online || pendingScene) return;
+      // 传送在途时同理：旧坐标会覆盖服务端刚写入的传送点。
+      if (!online || pendingScene || teleportPending) return;
       const now = performance.now();
       if (!force && now - lastSent < 65) return;
       if (!force && lastPose && Math.hypot(x - lastPose.x, z - lastPose.z) < .008 && Math.abs(heading - lastPose.heading) < .015) return;
@@ -323,6 +340,20 @@ export function connectOffice(name, {
       if (!online || pendingScene) return;
       lastPose = null;
       room.send('stand');
+    },
+    // 改名：返回是否真的发给了服务端；单机模式由 createSpace 本地处理。
+    setName(name, request) {
+      if (!online || !room) return false;
+      room.send('set-name', { name, request });
+      return true;
+    },
+    // 联机传送：只有服务端 ALLOW_TELEPORT=1 时才会成功；客户端的窗口标志
+    // 不在这里判断，createSpace 会在发送前给出同样的 not-authorized。
+    teleport(sceneId, x, z, request) {
+      if (!online || !room || pendingScene || teleportPending) return false;
+      teleportPending = true;
+      room.send('teleport', { sceneId, x, z, request });
+      return true;
     },
     // 在线切换场景：返回 false 表示当前不可发（离线 / 已在目标场景 / 非白名单）。
     switchScene(sceneId, request) {

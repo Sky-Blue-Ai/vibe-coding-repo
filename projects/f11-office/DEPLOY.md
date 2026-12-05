@@ -3,7 +3,7 @@
 本文面向「从零把办公室 Demo 跑起来」的部署方，覆盖：
 
 - 一条命令自托管：Docker 多阶段镜像 + `docker compose`
-- 环境变量：`PORT`、`OFFICE_HOST`、`ALLOW_TELEPORT`（为 S2b 预留，当前构建不消费）
+- 环境变量：`PORT`、`OFFICE_HOST`、`ALLOW_TELEPORT`（S2b 联机传送开关，默认关闭）
 - 健康探针 `GET /health`
 - 静态托管（GitHub Pages / Nginx / S3）+ 独立 WebSocket 服务
 - HTTPS / `wss://`、反向代理、CORS 与混合内容
@@ -63,7 +63,7 @@ docker run --rm -p 3000:3000 \
 | --- | --- | --- |
 | `PORT` | `3000`（`--dev` 时为 `5173`） | HTTP 与 WebSocket 共用的监听端口。容器内建议固定 `3000`，用 `-p` 映射宿主机端口。 |
 | `OFFICE_HOST` | `0.0.0.0`（`--dev` 时为 `127.0.0.1`） | 监听地址。容器内必须是 `0.0.0.0` 才能被宿主机访问；只在本机反代时可改 `127.0.0.1`。 |
-| `ALLOW_TELEPORT` | 关闭 | `1` / `true` / `yes` / `on` 时，生产服务会在返回的 `index.html` 的 `</head>` 前注入 `window.F11_ALLOW_TELEPORT = true`。该变量为 S2b 的传送功能预留，**当前发布构建不消费它**，开启后没有可见效果。默认关闭。 |
+| `ALLOW_TELEPORT` | 关闭 | `1` / `true` / `yes` / `on` 时，服务端允许 SDK `teleport()`，并在生产服务返回的 `index.html` 的 `</head>` 前注入 `window.F11_ALLOW_TELEPORT = true`（客户端据此再发请求）。服务端始终按目标场景导航校验坐标；默认关闭时联机传送返回 `not-authorized`。 |
 
 示例：
 
@@ -77,7 +77,7 @@ docker run --rm -p 8080:3000 \
 
 Compose 中可覆盖宿主机端口：`F11_PORT=8080 docker compose up -d`。
 
-> `ALLOW_TELEPORT` 只负责注入全局变量，属于 S2b 传送协议的前置开关；当前发布构建不会读取它，也不会因此创建 `window.__f11Debug`。调试钩子仍遵循 SDK 的 `debug` 选项（Vite dev 构建默认开启）。生产环境暴露调试入口会绕过部分交互约束，请只在内网 / 演示环境使用。
+> `ALLOW_TELEPORT` 是服务端安全开关：房间只读取进程环境变量，**不信任客户端 join options**，因此伪造 `window.F11_ALLOW_TELEPORT` 或房间参数都无法放开传送。启用后 SDK 的 `teleport({ sceneId, x, z })` 才会成功，坐标仍由服务端校验可走。它不会创建 `window.__f11Debug`；调试钩子仍遵循 SDK 的 `debug` 选项（Vite dev 构建默认开启）。生产环境暴露调试入口会绕过部分交互约束，请只在内网 / 演示环境使用。
 
 ---
 
@@ -262,7 +262,7 @@ server {
 | 两个浏览器互相看不见 | 一个进了不同端口/服务，或仍在单人模式 | 两个标签都看状态栏在线人数；`/health` 的 `online` 应随进入增加。 |
 | 容器启动即退出 | `PORT` 非法或端口被占用 | `docker logs <id>`；`PORT` 用 1–65535 的整数；`docker run` 的 `-p` 宿主端口冲突时换一个。 |
 | 重连后座位/身份没了 | 进程重启，内存状态清零 | 预期行为，当前不做持久化。 |
-| `ALLOW_TELEPORT=1` 没看到效果 | 该变量为 S2b 预留，当前发布构建不消费 | 预期行为；调试请用 dev 构建或 SDK `debug: true`。 |
+| `ALLOW_TELEPORT=1` 后 SDK 传送仍返回 `not-authorized` | 页面未注入 `window.F11_ALLOW_TELEPORT`（dev 模式 / 静态托管自行部署） | 生产镜像会注入；其它部署需在页面入口 module 前设置该全局，服务端同意后才会执行。 |
 | 镜像构建卡在 `npm ci` | 网络 / npm registry | 配置镜像源或代理后重试；Node 22 与 lockfile 必须匹配。 |
 
 快速自检：
