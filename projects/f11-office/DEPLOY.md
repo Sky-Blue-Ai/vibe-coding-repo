@@ -45,7 +45,7 @@ docker run --rm -p 3000:3000 \
 1. **build**：`node:22-alpine` 安装全部依赖并执行 `vite build`，产物在 `/app/projects/f11-office/dist`。
 2. **runtime**：同一个 Node 22 基础镜像，执行 `npm ci --omit=dev`（只装 `@colyseus/core` / `schema` / `ws-transport` / `express` 等服务端依赖；`three`、`@colyseus/sdk` 已在 `devDependencies`，不进入运行层），只复制 `server/`、服务端需要的 `src/` 模块（`layout` / `version` / `interact` / `roomRules` / `visitor` / `navigation` / `config/validator`）、`config/` 和构建好的 `dist/`；以官方镜像自带的 `node` 用户（UID 1000，非 root）运行。前端渲染源码（three、浏览器端模块）不会进入镜像。
 
-本机模拟的生产依赖约 20 MB（`du -sh node_modules`，`npm ci --omit=dev` 后），加上 `node:22-alpine` 基础层后通常在一百多 MB 量级，具体以 CI 的 `docker images` 实测为准。镜像不含 Vite、测试脚本和浏览器端渲染源码。
+本机模拟的生产依赖约 20 MB（`du -sh node_modules`，`npm ci --omit=dev` 后）；当前 CI 实测镜像 `docker images` 磁盘占用约 272 MB、压缩内容约 66.8 MB（`node:22-alpine` 基础层占大头），具体数值以每次 CI 的 `docker images` 记录为准。镜像不含 Vite、测试脚本和浏览器端渲染源码。
 
 ### 重启语义
 
