@@ -203,27 +203,27 @@ async function main() {
       return true;
     })()`);
 
-    await waitFor(() => evaluate(`typeof window.__f11switchScene === 'function' && window.__f11sceneId?.() === 'office'`));
+    await waitFor(() => evaluate(`typeof window.__f11Debug?.switchScene === 'function' && window.__f11Debug?.sceneId?.() === 'office'`));
     // 等待异步环境贴图完成与首批 mesh 上传，避免把一次性预热计成泄漏。
     await frames(10);
     await sleep(settleMs);
 
     const read = () => evaluate(`(() => {
-      const memory = window.__f11debug ? window.__f11debug() : {};
+      const memory = window.__f11Debug?.debug ? window.__f11Debug?.debug() : {};
       return {
-        scene: window.__f11sceneId?.(),
+        scene: window.__f11Debug?.sceneId?.(),
         textures: memory.textures,
         geometries: memory.geometries,
         buffers: window.__f11bufferCount?.(),
-        appBuffers: window.__f11buffers?.(),
-        world: window.__f11world?.(),
+        appBuffers: window.__f11Debug?.buffers?.(),
+        world: window.__f11Debug?.world?.(),
       };
     })()`);
 
     const switchTo = async id => {
       const duration = await evaluate(`(() => {
         const started = performance.now();
-        window.__f11switchScene(${JSON.stringify(id)});
+        window.__f11Debug?.switchScene(${JSON.stringify(id)});
         return performance.now() - started;
       })()`);
       await frames(6);

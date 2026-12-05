@@ -39,7 +39,9 @@
 │   ├── src/                    # Three.js 场景、导航、多人联机客户端
 │   │   ├── layout.js           # 区域/碰撞/座位数据的唯一真源
 │   │   ├── zones.js            # 接待区、茶水间等新增区域的程序化几何
+│   │   ├── sdk/createSpace.js  # 可嵌入核心：创建 / 事件 / 销毁（S2a）
 │   │   └── ...
+│   ├── SDK.md                  # createSpace API 与事件表
 │   ├── test/                   # node:test 布局、寻路与座位可达性测试
 │   ├── server/                 # Express + Colyseus 房间服务
 │   └── public/                 # 场景贴图

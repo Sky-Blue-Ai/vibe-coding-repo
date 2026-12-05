@@ -180,7 +180,7 @@ async function openVisitorPage(debugPort, name, { online = true } = {}) {
   await cdp.send('Page.navigate', { url: appUrl });
   await loaded;
   await submitName(evaluate, name);
-  await waitFor(() => evaluate(`typeof window.__f11interact === 'function'`), 30000);
+  await waitFor(() => evaluate(`typeof window.__f11Debug?.interact === 'function'`), 30000);
   if (online) {
     await waitFor(() => evaluate(`document.querySelector('#room-status').textContent.includes('人在线')`), 15000);
   } else {
@@ -200,7 +200,7 @@ async function submitName(evaluate, name) {
 }
 
 async function debugOf(page) {
-  return page.evaluate('window.__f11debug ? window.__f11debug() : null');
+  return page.evaluate('window.__f11Debug?.debug ? window.__f11Debug?.debug() : null');
 }
 
 async function waitDebug(page, predicate, timeout = 2000, interval = 20) {
@@ -226,14 +226,14 @@ async function main() {
     pages.push(a, b);
 
     const standAt = async (page, [x, z]) => {
-      await page.evaluate(`window.__f11teleport(${x}, ${z})`);
+      await page.evaluate(`window.__f11Debug?.teleport(${x}, ${z})`);
       await sleep(80);
     };
 
     // A 操作 → B 页面出现状态，记录从 evaluate 开始到 B 观察到变化的墙钟时间。
     const trigger = async (id, predicate) => {
       const started = performance.now();
-      await a.evaluate(`window.__f11interact(${JSON.stringify(id)})`);
+      await a.evaluate(`window.__f11Debug?.interact(${JSON.stringify(id)})`);
       let debug;
       try {
         debug = await waitDebug(b, predicate);
@@ -273,7 +273,7 @@ async function main() {
     const before = await debugOf(a);
     if (before.lightsOn !== false) throw new Error('expected lights off before far interaction');
     const started = performance.now();
-    await a.evaluate(`window.__f11interact('lights')`);
+    await a.evaluate(`window.__f11Debug?.interact('lights')`);
     const reverted = await waitDebug(a, debug => debug.lightsOn === false, 2000);
     report.farRejection = {
       ms: Math.round((performance.now() - started) * 10) / 10,
@@ -289,7 +289,7 @@ async function main() {
     await a.cdp.send('Page.reload');
     await loaded;
     await submitName(a.evaluate, '页面探针 A2');
-    await waitFor(() => a.evaluate(`typeof window.__f11interact === 'function'`), 30000);
+    await waitFor(() => a.evaluate(`typeof window.__f11Debug?.interact === 'function'`), 30000);
     await waitFor(() => a.evaluate(`document.querySelector('#room-status').textContent.includes('人在线')`), 15000);
     const refreshed = await waitDebug(a,
       debug => debug.lightsOn === false && debug.screenLowered === true
@@ -307,8 +307,8 @@ async function main() {
     await sleep(120);
     const beforeStart = { a: (await debugOf(a)).coffeeStarts, b: (await debugOf(b)).coffeeStarts };
     await a.evaluate(`(() => {
-      for (let i = 0; i < 4; i++) window.__f11interact('lights');
-      window.__f11interact('coffee');
+      for (let i = 0; i < 4; i++) window.__f11Debug?.interact('lights');
+      window.__f11Debug?.interact('coffee');
       return true;
     })()`);
     await sleep(700);
@@ -337,14 +337,14 @@ async function main() {
     const solo = await openVisitorPage(debugPort, '单机探针', { online: false });
     pages.push(solo);
     await standAt(solo, [-2.53, -2.95]);
-    await solo.evaluate(`window.__f11interact('screen')`);
+    await solo.evaluate(`window.__f11Debug?.interact('screen')`);
     await waitDebug(solo, debug => debug.screenLowered === true && debug.interact.screenLowered === true);
     await standAt(solo, [4.7, 5.4]);
-    await solo.evaluate(`window.__f11interact('lights')`);
+    await solo.evaluate(`window.__f11Debug?.interact('lights')`);
     await waitDebug(solo, debug => debug.lightsOn === false && debug.interact.lightsOn === false);
 
-    await solo.evaluate(`window.__f11switchScene('rooftop')`);
-    await solo.evaluate(`window.__f11switchScene('office')`);
+    await solo.evaluate(`window.__f11Debug?.switchScene('rooftop')`);
+    await solo.evaluate(`window.__f11Debug?.switchScene('office')`);
     const restored = await waitDebug(solo,
       debug => debug.screenLowered === true && debug.lightsOn === false
         && debug.interact.screenLowered === true && debug.interact.lightsOn === false, 2000);
@@ -355,7 +355,7 @@ async function main() {
     };
 
     await standAt(solo, [-2.53, -2.95]);
-    await solo.evaluate(`window.__f11interact('screen')`);
+    await solo.evaluate(`window.__f11Debug?.interact('screen')`);
     const firstClick = await waitDebug(solo,
       debug => debug.screenLowered === false && debug.interact.screenLowered === false, 2000);
     report.sceneSwitch.firstClick = {

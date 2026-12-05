@@ -193,7 +193,7 @@ async function openVisitorPage(debugPort, name, { online = true } = {}) {
   await cdp.send('Page.navigate', { url: appUrl });
   await loaded;
   await submitName(evaluate, name);
-  await waitFor(() => evaluate(`typeof window.__f11debug === 'function'`), 30000);
+  await waitFor(() => evaluate(`typeof window.__f11Debug?.debug === 'function'`), 30000);
   if (online) {
     await waitFor(() => evaluate(`document.querySelector('#room-status').textContent.includes('人在线')`), 15000);
   } else {
@@ -203,7 +203,7 @@ async function openVisitorPage(debugPort, name, { online = true } = {}) {
 }
 
 async function debugOf(page) {
-  return page.evaluate('window.__f11debug ? window.__f11debug() : null');
+  return page.evaluate('window.__f11Debug?.debug ? window.__f11Debug?.debug() : null');
 }
 
 async function waitDebug(page, predicate, timeout = 6000, interval = 25) {
@@ -220,13 +220,13 @@ async function clickScene(page, id) {
   return page.evaluate(`(() => {
     const button = document.querySelector('#scene-${id}');
     button.click();
-    const debug = window.__f11debug();
+    const debug = window.__f11Debug?.debug();
     const zone = document.querySelector('#go-reception');
     let interactBlocked = null, goToBlocked = null;
     if (debug.sceneSwitching) {
       const lights = debug.interact.lightsOn;
-      interactBlocked = window.__f11interact('lights').lightsOn === lights;
-      goToBlocked = window.__f11goTo(debug.position[0], debug.position[1]) === false;
+      interactBlocked = window.__f11Debug?.interact('lights').lightsOn === lights;
+      goToBlocked = window.__f11Debug?.goTo(debug.position[0], debug.position[1]) === false;
     }
     return {
       disabled: button.disabled,
@@ -288,9 +288,9 @@ async function main() {
     report.online.split = { a: aAlone, b: bRoof };
 
     // ── A 在办公室关灯，B 在天台不受影响 ───────────────────────
-    await a.evaluate(`window.__f11teleport(4.7, 5.4)`);
+    await a.evaluate(`window.__f11Debug?.teleport(4.7, 5.4)`);
     await sleep(120);
-    await a.evaluate(`window.__f11interact('lights')`);
+    await a.evaluate(`window.__f11Debug?.interact('lights')`);
     const aLightsOff = await waitDebug(a,
       d => d.interactStates.office.lightsOn === false && d.interact.lightsOn === false);
     const bRooftopUntouched = await debugOf(b);
