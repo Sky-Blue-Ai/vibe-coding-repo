@@ -116,6 +116,17 @@ function optionalNumberField(object, key, path, errors) {
   return numberField(object, key, path, errors);
 }
 
+function optionalBooleanField(object, key, path, errors) {
+  if (!Object.hasOwn(object, key)) return null;
+  const fieldPath = joinPath(path, key);
+  const value = object[key];
+  if (typeof value !== 'boolean') {
+    error(errors, fieldPath, `expected a boolean, got ${describe(value)}`);
+    return null;
+  }
+  return value;
+}
+
 function optionalPositiveField(object, key, path, errors) {
   if (!Object.hasOwn(object, key)) return null;
   return positiveField(object, key, path, errors);
@@ -577,7 +588,7 @@ function validateInteractables(interactables, path, sceneInteractableIds, errors
       error(errors, itemPath, `expected an object, got ${describe(item)}`);
       continue;
     }
-    checkUnknown(item, ['id', 'kind', 'label', 'center', 'actions', 'radius'], itemPath, errors);
+    checkUnknown(item, ['id', 'kind', 'label', 'center', 'actions', 'radius', 'initial'], itemPath, errors);
     const id = idField(item, 'id', itemPath, errors);
     registerUnique(sceneInteractableIds, id, `${itemPath}.id`, 'interactable', errors);
     const kind = stringField(item, 'kind', itemPath, errors);
@@ -618,6 +629,11 @@ function validateInteractables(interactables, path, sceneInteractableIds, errors
       }
     }
     optionalPositiveField(item, 'radius', itemPath, errors);
+    // S1c：持久状态物件的初始值。pulse 没有可持久状态，声明 initial 视为
+    // 配置错误，避免消费方误以为脉冲动画会记住上一次结果。
+    if (optionalBooleanField(item, 'initial', itemPath, errors) !== null && kind === 'pulse') {
+      error(errors, `${itemPath}.initial`, 'initial is only valid for interactable kind "state"');
+    }
   }
 }
 

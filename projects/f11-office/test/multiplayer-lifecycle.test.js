@@ -124,6 +124,36 @@ test('a matching room stays connected until stop() cleans it exactly once', asyn
   }
 });
 
+test('join snapshot forwards the generalized per-object state table', async () => {
+  const restore = withBrowserWindow();
+  try {
+    const room = fakeRoom(stateWith({
+      players: new Map([['test-session', {
+        number: 1, name: '探针', sceneId: 'office', x: 0, z: 0, heading: 0, seatId: '',
+      }]]),
+      sceneStates: new Map([[
+        'office',
+        { objects: new Map([['lights', false], ['screen', true]]) },
+      ]]),
+    }));
+    const received = [];
+    const network = connectOffice('探针', {
+      createClient: () => ({ join: async () => room }),
+      onStatus() {},
+      onJoin() {}, onPeers() {}, onSeatResult() {}, onInteract() {}, onInteractResult() {},
+      // 状态表按 objectId 原样下发；客户端只读自己所在场景。
+      onInteractState: (state, sceneId) => received.push([sceneId, state]),
+      onSceneChange() {}, onSceneError() {},
+    });
+    await flush();
+
+    assert.deepEqual(received, [['office', { lights: false, screen: true }]]);
+    assert.equal(network.stop(), true);
+  } finally {
+    restore();
+  }
+});
+
 test('join rejected for missing version stops retries and cleanup is still callable', async () => {
   const restore = withBrowserWindow();
   try {

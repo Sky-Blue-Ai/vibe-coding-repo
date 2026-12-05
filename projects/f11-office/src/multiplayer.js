@@ -2,6 +2,7 @@ import { Client } from '@colyseus/sdk';
 import {
   buildVersion, configHash, isSceneId, scenePlayers,
 } from './layout.js';
+import { sameInteractState } from './interact.js';
 import { VERSION_REASONS } from './version.js';
 
 // 联机服务地址只认 window.F11_OFFICE_SERVER（部署方在页面加载前设置），否则用同源。
@@ -201,16 +202,19 @@ export function connectOffice(name, {
         // 房间上限 24 人，全量遍历 + 过滤的量级可以接受；场景数量增加时
         // 也只需换过滤维度，不必改服务端广播。
         onPeers(visible.filter(([id]) => id !== joined.sessionId));
-        // 灯 / 投影幕按场景读取；新加入时是快照，之后是服务端权威变更。
-        // 旧版服务端没有 sceneStates 时，办公室回退到房间级字段，避免误关灯。
-        const nextState = sceneState
-          ? { lightsOn: sceneState.lightsOn, screenLowered: sceneState.screenLowered }
-          : activeScene === 'office' && typeof state.lightsOn === 'boolean'
-            ? { lightsOn: state.lightsOn, screenLowered: state.screenLowered }
-            : null;
-        if (nextState && typeof nextState.lightsOn === 'boolean' && typeof nextState.screenLowered === 'boolean') {
+        // 互动状态表按场景读取：新加入时是快照，之后是服务端权威变更。
+        // 表结构是 objectId → boolean；旧版服务端的 lightsOn / screenLowered
+        // 平铺字段做一次适配，避免静态前端与旧房间混用时误关灯。
+        const nextState = sceneState?.objects?.entries
+          ? Object.fromEntries(sceneState.objects.entries())
+          : sceneState && typeof sceneState.lightsOn === 'boolean'
+            ? { lights: sceneState.lightsOn, screen: sceneState.screenLowered === true }
+            : activeScene === 'office' && typeof state.lightsOn === 'boolean'
+              ? { lights: state.lightsOn, screen: state.screenLowered === true }
+              : null;
+        if (nextState) {
           const last = lastInteractState.get(activeScene);
-          if (!last || last.lightsOn !== nextState.lightsOn || last.screenLowered !== nextState.screenLowered) {
+          if (!sameInteractState(last, nextState)) {
             lastInteractState.set(activeScene, nextState);
             onInteractState?.(nextState, activeScene);
           }

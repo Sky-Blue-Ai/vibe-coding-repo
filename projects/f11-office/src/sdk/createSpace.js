@@ -10,10 +10,12 @@ import { disposeScene } from '../dispose.js';
 import { connectOffice } from '../multiplayer.js';
 import { localInputBlocked, sceneSwitchIntent } from '../sceneTransition.js';
 import {
-  defaultInteractState, interactAction, interactObjectsFor, interactionRadius, interactRadiusOf, nextInteractState,
+  defaultInteractStateFor, interactAction, interactObjectsFor, interactionRadius, interactRadiusOf,
+  mergeInteractState, nextInteractState,
 } from '../interact.js';
 import {
-  applyInteractState as applyInteractView, localInteractResponse, syncSceneInteractState,
+  applyInteractState as applyInteractView, debugInteractState, localInteractResponse,
+  syncSceneInteractState,
 } from '../interactView.js';
 import { periodName } from '../props.js';
 import { addEveningLight } from '../finishes.js';
@@ -280,10 +282,11 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
   let map = () => {};
   let avatar = null, trail = null, marker = null, destinationRing = null;
   let currentHour = 18, interiorGlowLevel = 1;
-  // 每个场景独立保存灯 / 投影幕状态：联机时以服务端该场景的状态为准，
-  // 单机时切换场景也不会把办公室的灯带到天台。interactState 指向当前场景。
+  // 每个场景独立保存互动状态表（objectId → boolean）：联机时以服务端该场景
+  // 的状态为准，单机时切换场景也不会把办公室的灯带到天台。
+  // interactState 指向当前场景。
   const sceneInteractStates = Object.fromEntries(
-    sceneOrder.map(id => [id, { ...defaultInteractState }]),
+    sceneOrder.map(id => [id, defaultInteractStateFor(id)]),
   );
   let interactState = sceneInteractStates.office;
   let route = [], pendingSeat = null, seated = null, awaitingSeat = null;
@@ -500,7 +503,7 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     nav = sceneNavigations[id];
     // 切到目标场景自己的互动状态，而不是沿用办公室的灯 / 投影幕。
     interactState = sceneInteractStates[id]
-      ?? (sceneInteractStates[id] = { ...defaultInteractState });
+      ?? (sceneInteractStates[id] = defaultInteractStateFor(id));
     if (world.children.length) {
       // 只释放上一个场景的世界对象；天空/灯光装置常驻，不随切换重建。
       // worldShared 是上一个场景的长期资源清单，缓存纹理/模块级材质会被跳过。
@@ -548,14 +551,13 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
       lighting.setCity(roof.city);
     }
 
-    // 有灯 / 投影幕的场景（1F / 2F）在重建后无条件恢复本地缓存状态：
-    // 单机切走再切回时视觉已随场景销毁，不能靠 toggle 推断旧状态。
+    // 场景重建后无条件恢复本地缓存状态：单机切走再切回时视觉已随场景销毁，
+    // 不能靠 toggle 推断旧状态。syncSceneInteractState 只处理状态表里实际
+    // 存在的物件，天台（没有物件）调用它是安全的。
     // 联机时这是有意顺序：先用本地缓存立即恢复，随后 multiplayer 的
     // scene-changed -> sync 会用服务端快照覆盖，避免切换窗口内闪回默认状态。
-    if (id === 'office' || id === 'office-2f') {
-      syncSceneInteractState(interactState, { lighting, features });
-      interiorGlowLevel = interactState.lightsOn ? 1 : 0;
-    }
+    syncSceneInteractState(interactState, { lighting, features });
+    interiorGlowLevel = (interactState.lights ?? true) ? 1 : 0;
 
     // 1F 专用的吊灯/射灯/光晕只属于 1F；2F 与天台用自己的点光源。
     const officeLighting = id === 'office';
@@ -684,27 +686,37 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     interactionNotice = { text, until: performance.now() + 1900 };
   }
 
-  // 把灯 / 投影幕状态写到当前场景的视觉对象上；状态相同则不重复触发动画。
+  // 把状态表写到当前场景的视觉对象上；状态相同则不重复触发动画。
   // state 属于 scene（默认当前场景）：非当前场景只更新缓存，不影响当前画面。
+  // mergeInteractState 只接受该场景声明过的 state 物件，未知键会被忽略。
   // 纯逻辑与环境无关，见 interactView.js 的单测。
   function applyInteractState(state, scene = sceneId) {
     if (!state) return;
-    const previous = sceneInteractStates[scene] ?? { ...defaultInteractState };
-    const merged = {
-      lightsOn: typeof state.lightsOn === 'boolean' ? state.lightsOn : previous.lightsOn,
-      screenLowered: typeof state.screenLowered === 'boolean' ? state.screenLowered : previous.screenLowered,
-    };
+    const previous = sceneInteractStates[scene] ?? defaultInteractStateFor(scene);
+    const merged = mergeInteractState(previous, state, scene);
     sceneInteractStates[scene] = merged;
     if (scene !== sceneId) return;
     interactState = applyInteractView(interactState, merged, { lighting, features });
     sceneInteractStates[sceneId] = interactState;
   }
 
+  // DEV 调试用投影：状态表 + 旧版 lightsOn / screenLowered 别名（deprecated）。
+  // 别名只在场景配置真的声明了 lights / screen 时输出；天台没有 state 物件，
+  // 投影结果就是空表 `{}`，不会用默认值假装成「实际状态」。状态表本身仍是
+  // 唯一权威数据，新脚本应直接读 interact.lights / interact.screen。
+  function interactStateForDebug(scene) {
+    const state = sceneInteractStates[scene] ?? defaultInteractStateFor(scene);
+    return debugInteractState(state);
+  }
+
   function interactNotice(id) {
     if (id === 'coffee') return '咖啡机 · 正在出咖啡';
     if (id === 'water') return '饮水机 · 接水中';
-    if (id === 'screen') return interactState.screenLowered ? '投影幕 · 已降下' : '投影幕 · 已升起';
-    return interactState.lightsOn ? '灯光 · 已打开' : '灯光 · 已关闭';
+    const object = interactObjectsFor(sceneId)[id];
+    const on = interactState[id] === true;
+    if (id === 'screen') return on ? '投影幕 · 已降下' : '投影幕 · 已升起';
+    if (id === 'lights') return on ? '灯光 · 已打开' : '灯光 · 已关闭';
+    return `${object?.label ?? id} · ${on ? '已开启' : '已关闭'}`;
   }
 
   // 点击后的本地表现：灯 / 投影幕乐观应用（服务端拒绝时回滚），
@@ -726,7 +738,7 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     const action = interactAction(id, sceneId);
     if (!action) return;
     const online = Boolean(network?.online);
-    const response = localInteractResponse(id, { online });
+    const response = localInteractResponse(id, { online, sceneId });
     if (response.playPulse) playPulse(id);
     if (response.applyState) applyInteractState(nextInteractState(interactState, id));
     // 在线 pulse 的提示也等服务端广播，被限流拒绝时不会出现假提示。
@@ -1289,11 +1301,11 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
         elevator: elevators[sceneId]?.target ?? null,
         sceneSwitching,
         position: [position.x, position.z],
-        interact: { ...interactState },
+        interact: interactStateForDebug(sceneId),
         notice: { ...interactionNotice },
         seatNoticeUntil: noticeUntil,
         interactStates: Object.fromEntries(
-          sceneOrder.map(id => [id, { ...sceneInteractStates[id] }]),
+          sceneOrder.map(id => [id, interactStateForDebug(id)]),
         ),
         peers: peers.size,
         lastInteractResult,
@@ -1304,7 +1316,7 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
       buffers: () => liveBuffers.size,
       setTime,
       // DEV-only：绕过鼠标射线直接触发互动，供双客户端脚本验证同步。
-      interact: id => { activate(id); return { ...interactState }; },
+      interact: id => { activate(id); return interactStateForDebug(sceneId); },
       // DEV-only：直接走点击寻路的同一入口，供脚本验证切换窗口内的输入门控。
       goTo: (x, z) => goTo([x, z]),
       // DEV-only：电梯交互的真实入口（含 2m 距离检查与联机 switch-scene）。
@@ -1424,7 +1436,7 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     lighting.update(seconds);
     // 吊顶灯带材质随开关阻尼变化（1F / 2F 各有一份；常驻灯光不经过
     // registerInteriorGlow，避免切换场景时累积旧材质）。
-    interiorGlowLevel = THREE.MathUtils.damp(interiorGlowLevel, interactState.lightsOn ? 1 : 0, 9, seconds);
+    interiorGlowLevel = THREE.MathUtils.damp(interiorGlowLevel, (interactState.lights ?? true) ? 1 : 0, 9, seconds);
     if (building?.userData?.interiorGlow) {
       const glow = building.userData.interiorGlow;
       glow.material.color.copy(glow.off).lerp(glow.on, interiorGlowLevel);

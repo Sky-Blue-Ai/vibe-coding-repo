@@ -29,6 +29,7 @@
 | S3b 导览站点 | `scenes[].tour.waypoints[]` |
 | `defaultYaw` / `fixedPitch` / `eyeHeight` / `followDistance` | `scenes[].camera.follow` |
 | logo 图片 / 字体 / 材质色 | `theme.brand.logoImage` / `theme.brand.fontFamily` / `theme.materials` |
+| S1c 持久状态初始值（灯默认打开 / 投影幕默认升起） | `zones[].interactables[].initial` |
 
 ## 1. 最小可用配置
 
@@ -354,6 +355,7 @@ S3b 导览路线。阶段 1 只校验结构，不校验可达性或视线；`way
 | `center` | `point` | 是 | 平面中心，用于距离校验。 |
 | `actions` | array\<string\> | 是 | 至少 1 个；取值只能是 `start` 或 `toggle`。`pulse` 只允许 `start`，`state` 只允许 `toggle`。 |
 | `radius` | `finiteNumber` | 可选 | 交互半径，必须 > 0；缺省由消费方决定（当前实现为 2 米）。客户端 `aim()` 与服务端 `validateInteract()` 读取同一个值；电梯不是 interactable，始终用全局 2 米。 |
+| `initial` | boolean | 可选 | 仅 `kind: "state"` 可用；持久状态的初始值。缺省按 `false` 处理。`pulse` 声明 `initial` 会报错。服务端房间的每个场景状态表与客户端本地缓存都从该字段派生，因此改配置即可新增展位 / 灯光初始状态。 |
 
 ### 3.15 `zones[].map`
 

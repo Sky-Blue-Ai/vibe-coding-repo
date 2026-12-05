@@ -65,6 +65,18 @@ test('v1 examples are valid and report no errors', () => {
   }
 });
 
+test('state interactables accept an optional boolean initial value', () => {
+  for (const initial of [true, false]) {
+    const config = minimal();
+    config.scenes[0].zones[0].interactables[0].initial = initial;
+    assertValid(config, `interactable initial=${initial}`);
+  }
+  // 缺省仍是合法配置；消费方按 false / 配置默认值处理。
+  const config = minimal();
+  delete config.scenes[0].zones[0].interactables[0].initial;
+  assertValid(config, 'interactable without initial');
+});
+
 test('validator does not mutate the input config', () => {
   const config = complete();
   const snapshot = structuredClone(config);
@@ -314,6 +326,21 @@ test('invalid fixtures report exact paths (structure, enum and unknown fields)',
       label: 'empty interactable actions',
       mutate: config => { config.scenes[0].zones[0].interactables[0].actions = []; },
       path: 'scenes[0].zones[0].interactables[0].actions',
+    },
+    {
+      label: 'non-boolean interactable initial',
+      mutate: config => { config.scenes[0].zones[0].interactables[0].initial = 'on'; },
+      path: 'scenes[0].zones[0].interactables[0].initial',
+    },
+    {
+      label: 'initial on a pulse interactable',
+      mutate: config => {
+        const item = config.scenes[0].zones[0].interactables[0];
+        item.kind = 'pulse';
+        item.actions = ['start'];
+        item.initial = true;
+      },
+      path: 'scenes[0].zones[0].interactables[0].initial',
     },
     {
       label: 'invalid boundary enum',

@@ -139,14 +139,21 @@ test('interaction state is grouped by scene', () => {
     sceneId: 'office', objectId: 'lights', action: 'toggle', x: 4.5, z: 5.79,
   }).ok, true);
 
-  // 两个场景的默认状态互不影响。
-  const states = { office: sceneStateDefaults(), rooftop: sceneStateDefaults() };
+  // 每个场景的状态表只包含自己声明的 state 物件，默认值互不影响。
+  const states = { office: sceneStateDefaults('office'), floor2: sceneStateDefaults('office-2f') };
+  assert.deepEqual(states.office, { lights: true, screen: false });
+  assert.deepEqual(states.floor2, { lights: true });
   states.office = nextInteractState(states.office, 'lights');
-  assert.deepEqual(states.office, { lightsOn: false, screenLowered: false });
-  assert.deepEqual(states.rooftop, { lightsOn: true, screenLowered: false });
-  states.rooftop = nextInteractState(states.rooftop, 'screen');
-  assert.deepEqual(states.rooftop, { lightsOn: true, screenLowered: true });
-  assert.deepEqual(states.office, { lightsOn: false, screenLowered: false });
+  assert.deepEqual(states.office, { lights: false, screen: false });
+  assert.deepEqual(states.floor2, { lights: true });
+  states.floor2 = nextInteractState(states.floor2, 'lights');
+  assert.deepEqual(states.floor2, { lights: false });
+  assert.deepEqual(states.office, { lights: false, screen: false });
+  // 天台没有 state 物件：toggle 是 no-op，也不会凭空长出办公室的键。
+  const rooftop = sceneStateDefaults('rooftop');
+  assert.deepEqual(rooftop, {});
+  assert.equal(nextInteractState(rooftop, 'screen'), rooftop);
+  assert.equal(nextInteractState(rooftop, 'lights'), rooftop);
 });
 
 test('scene switch validation covers whitelist, same-scene and cooldown', () => {

@@ -33,11 +33,13 @@ number, name, sceneId, x, z, heading, seatId
 
 ```text
 players: Map<sessionId, Player>
-sceneStates: Map<sceneId, { lightsOn, screenLowered }>
+sceneStates: Map<sceneId, { objects: Map<objectId, boolean> }>
 ```
 
-- 每个场景一份互动状态，默认 `lightsOn = true`、`screenLowered = false`。
-- 新玩家加入时随 schema 快照拿到全部场景状态，客户端只读取 `sceneStates.get(当前场景)`。
+- 每个场景一份互动状态表，键是该场景配置里 `kind: "state"` 的物件 id
+  （当前办公室 `lights` / `screen`，2F `lights`，天台没有 state 物件）。
+- 初始值来自 `interactables[].initial`：灯 `true`、投影幕 `false`；未声明时默认 `false`。
+- 新玩家加入时随 schema 快照拿到全部场景状态，客户端只读取 `sceneStates.get(当前场景).objects`。
 - `maxClients = 24` 保持全局上限；出生位置按各自场景计算。
 
 ## 服务端规则
@@ -100,8 +102,12 @@ scene-changed {
   `interactObjectsByScene.rooftop`（当前为空）。`validateInteract` 接收 `sceneId`。
 - 校验顺序：场景物件白名单 → 动作 → 坐标 → 距离。天台玩家操作办公室物件会得到
   `unknown-object`，不能用办公室坐标操作天台。
-- `lightsOn` / `screenLowered` 写入该场景的 `sceneStates`，只广播给同场景玩家。
+- `kind: "state"` 的物件翻转该场景状态表里的对应键
+  （`state = { [objectId]: boolean }`），只广播给同场景玩家。
 - 咖啡机 / 饮水机 pulse 事件携带 `sceneId`，同样只推给同场景。
+- 状态表是泛化的：新增展位 / 开关只需在配置声明 `interactable`，不需要改
+  schema、广播格式或服务端白名单；未在配置声明的物件 / 动作仍返回
+  `unknown-object` / `invalid-action`。
 
 ### seat / interact 结果
 
@@ -154,6 +160,6 @@ peers 恢复为 1、天台灯仍为默认打开；B 切回办公室后从服务�
 - 服务端仍广播全部玩家（房间上限 24 人），由客户端按 `sceneId` 过滤；不是分组推送。
   24 人量级下全量玩家表 + 客户端过滤是可接受的，暂不为分场景广播增加复杂度。
 - 断线重连仍是新 session（不扩展身份保持 / 座位恢复）。
-- 天台暂无互动物件；`sceneStates.rooftop` 保留默认值，供后续物件接入。
+- 天台暂无互动物件；`sceneStates.rooftop.objects` 是空表，供后续物件接入。
 - 楼层（C4）已实现：2F 有自己的 `sceneStates['office-2f']` 与座位表，电梯切换复用
   `switch-scene`；仍不支持账号持久化、聊天、白板 / 语音。

@@ -2,7 +2,7 @@
 // 不依赖 Colyseus / three / DOM，服务端与单元测试共用同一份规则，
 // 避免「服务端一套、测试/客户端另一套」。
 
-import { defaultInteractState } from './interact.js';
+import { defaultInteractStateFor } from './interact.js';
 import {
   isSceneId, sceneOrder, scenes, seatApproaches, seatsIn,
 } from './layout.js';
@@ -21,8 +21,9 @@ export function seatKey(sceneId, seatId) {
   return `${sceneId}:${seatId}`;
 }
 
-export function sceneStateDefaults() {
-  return { ...defaultInteractState };
+// 每个场景一份状态表；服务端 onCreate 与客户端本地缓存共用同一份规则。
+export function sceneStateDefaults(sceneId = 'office') {
+  return defaultInteractStateFor(sceneId);
 }
 
 export function canWalkInScene(sceneId, x, z) {

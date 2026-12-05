@@ -866,7 +866,8 @@
               "actions": [
                 "toggle"
               ],
-              "radius": 2
+              "radius": 2,
+              "initial": true
             },
             {
               "id": "screen",
@@ -879,7 +880,8 @@
               "actions": [
                 "toggle"
               ],
-              "radius": 2
+              "radius": 2,
+              "initial": false
             }
           ],
           "map": {

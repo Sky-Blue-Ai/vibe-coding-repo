@@ -156,14 +156,14 @@ async function main() {
     // 2. 投影幕：持久状态，B 既收到广播也收到 schema 更新。
     await standAt([-2.53, -2.95]);
     await measure('screen', () => a.send('interact', { objectId: 'screen', action: 'toggle' }),
-      m => m.objectId === 'screen' && m.state?.screenLowered === true);
-    await waitForState(b, state => state.sceneStates.get('office').screenLowered === true);
+      m => m.objectId === 'screen' && m.state?.screen === true);
+    await waitForState(b, state => state.sceneStates.get('office').objects.get('screen') === true);
 
     // 3. 灯：持久状态。
     await standAt([4.7, 5.4]);
     await measure('lights', () => a.send('interact', { objectId: 'lights', action: 'toggle' }),
-      m => m.objectId === 'lights' && m.state?.lightsOn === false);
-    await waitForState(b, state => state.sceneStates.get('office').lightsOn === false);
+      m => m.objectId === 'lights' && m.state?.lights === false);
+    await waitForState(b, state => state.sceneStates.get('office').objects.get('lights') === false);
 
     // 4. 距离外操作：把 A 挪到入口，远高于 2m；B 不应看到任何互动。
     const [entryX, entryZ] = destinations.entry.point;
@@ -182,13 +182,13 @@ async function main() {
       accepted: denied.message.accepted,
       broadcastToB: leaked.length,
       state: {
-        lightsOn: b.state.sceneStates.get('office').lightsOn,
-        screenLowered: b.state.sceneStates.get('office').screenLowered,
+        lights: b.state.sceneStates.get('office').objects.get('lights'),
+        screen: b.state.sceneStates.get('office').objects.get('screen'),
       },
     };
     if (denied.message.reason !== 'too-far') throw new Error(`expected too-far, got ${denied.message.reason}`);
     if (leaked.length) throw new Error('far interaction leaked to other clients');
-    if (b.state.sceneStates.get('office').lightsOn !== false) {
+    if (b.state.sceneStates.get('office').objects.get('lights') !== false) {
       throw new Error('far interaction changed the authoritative state');
     }
 
@@ -211,11 +211,11 @@ async function main() {
     a2 = await join(clientA2, '同步探针 A2', version);
     await waitForState(a2, state => {
       const office = state.sceneStates.get('office');
-      return office.screenLowered === true && office.lightsOn === false;
+      return office.objects.get('screen') === true && office.objects.get('lights') === false;
     });
     report.refresh = {
-      lightsOn: a2.state.sceneStates.get('office').lightsOn,
-      screenLowered: a2.state.sceneStates.get('office').screenLowered,
+      lights: a2.state.sceneStates.get('office').objects.get('lights'),
+      screen: a2.state.sceneStates.get('office').objects.get('screen'),
       players: a2.state.players.size,
     };
 

@@ -188,15 +188,18 @@ async function main() {
     const officeState = a.state.sceneStates.get('office');
     const rooftopState = b.state.sceneStates.get('rooftop');
     assert(officeState && rooftopState, 'both sceneStates must be present');
-    assert(officeState.lightsOn === true && officeState.screenLowered === false, 'office defaults');
-    assert(rooftopState.lightsOn === true && rooftopState.screenLowered === false, 'rooftop defaults');
+    // S1c：状态表按 objectId 泛化；天台没有互动物件，所以是空表。
+    const officeDefaults = Object.fromEntries(officeState.objects.entries());
+    const rooftopDefaults = Object.fromEntries(rooftopState.objects.entries());
+    assert(officeDefaults.lights === true && officeDefaults.screen === false, 'office defaults');
+    assert(Object.keys(rooftopDefaults).length === 0, 'rooftop has no state objects');
     report.scenes = {
       officePlayer: playerA().sceneId,
       rooftopPlayer: playerB().sceneId,
       officeSpawn: [playerA().x, playerA().z],
       rooftopSpawn: [playerB().x, playerB().z],
-      officeDefaults: { lightsOn: officeState.lightsOn, screenLowered: officeState.screenLowered },
-      rooftopDefaults: { lightsOn: rooftopState.lightsOn, screenLowered: rooftopState.screenLowered },
+      officeDefaults,
+      rooftopDefaults,
     };
 
     const aVisible = scenePlayers(a.state.players, 'office').map(([id]) => id);
@@ -264,14 +267,14 @@ async function main() {
     const own = await aOwn;
     const leaked = await bSilent;
     assert(own.message.sceneId === 'office', 'office interact must carry sceneId office');
-    assert(own.message.state.lightsOn === false, 'office light should turn off');
+    assert(own.message.state.lights === false, 'office light should turn off');
     assert(leaked.length === 0, `rooftop client must not receive office interact, got ${leaked.length}`);
-    assert(a.state.sceneStates.get('office').lightsOn === false, 'office state lights off');
-    assert(b.state.sceneStates.get('rooftop').lightsOn === true, 'rooftop state must stay untouched');
+    assert(a.state.sceneStates.get('office').objects.get('lights') === false, 'office state lights off');
+    assert(b.state.sceneStates.get('rooftop').objects.size === 0, 'rooftop state must stay untouched');
     report.interact = {
       ...report.interact,
-      officeLightsOn: a.state.sceneStates.get('office').lightsOn,
-      rooftopLightsOn: b.state.sceneStates.get('rooftop').lightsOn,
+      officeLightsOn: a.state.sceneStates.get('office').objects.get('lights'),
+      rooftopLightsOn: b.state.sceneStates.get('rooftop').objects.get('lights') ?? null,
       leakedToRooftop: leaked.length,
     };
 
@@ -399,8 +402,8 @@ async function main() {
     assert(canWalkInScene('office-2f', playerD().x, playerD().z), 'D spawn must be 2F-walkable');
     const floor2State = d.state.sceneStates.get('office-2f');
     assert(floor2State, 'office-2f sceneState must exist');
-    assert(floor2State.lightsOn === true && floor2State.screenLowered === false, '2F defaults');
-    const floor2Defaults = { lightsOn: floor2State.lightsOn, screenLowered: floor2State.screenLowered };
+    const floor2Defaults = Object.fromEntries(floor2State.objects.entries());
+    assert(floor2Defaults.lights === true && !('screen' in floor2Defaults), '2F defaults');
     assert(scenePlayers(d.state.players, 'office-2f').length === 1, 'D sees only itself on 2F');
     assert(
       scenePlayers(d.state.players, 'office').every(([id]) => id !== sessionD),
@@ -454,10 +457,10 @@ async function main() {
     d.send('interact', { objectId: 'lights', action: 'toggle' });
     const dLightMsg = (await dLight).message;
     assert(dLightMsg.sceneId === 'office-2f', '2F interact must carry sceneId office-2f');
-    assert(dLightMsg.state.lightsOn === false, '2F light should turn off');
-    await waitForState(d, state => state.sceneStates.get('office-2f').lightsOn === false);
-    assert(c.state.sceneStates.get('office').lightsOn === false, '2F toggle must not change the 1F state');
-    assert(a.state.sceneStates.get('rooftop').lightsOn === true, '2F toggle must not touch rooftop');
+    assert(dLightMsg.state.lights === false, '2F light should turn off');
+    await waitForState(d, state => state.sceneStates.get('office-2f').objects.get('lights') === false);
+    assert(c.state.sceneStates.get('office').objects.get('lights') === false, '2F toggle must not change the 1F state');
+    assert(a.state.sceneStates.get('rooftop').objects.size === 0, '2F toggle must not touch rooftop');
 
     // C 先坐回 1F 长椅，再模拟电梯上行（switch-scene office -> office-2f）。
     await moveTo(c, sessionC, seatEntry('office', 'bench').approach);
@@ -502,7 +505,7 @@ async function main() {
       crossFloorPoseRejected: { floor2Only, officeOnly2f },
       crossFloorSeatRejected: true,
       sameFloorSeat: '2f-meeting-n-0',
-      lightsOnAfterToggle: d.state.sceneStates.get('office-2f').lightsOn,
+      lightsOnAfterToggle: d.state.sceneStates.get('office-2f').objects.get('lights'),
       elevatorUp: { sceneId: upAck.sceneId, seatReleased: cPlayer().seatId === '' },
       elevatorDown: { sceneId: downAck.sceneId },
     };
