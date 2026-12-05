@@ -8,8 +8,8 @@ import { createNavigation, sceneNavigations } from '../src/navigation.js';
 // C2：天台作为第二场景。场景数据、碰撞网格、座位与出生点都必须各自独立，
 // 切换（重新取用对应场景的导航实例）后办公室行为保持不变。
 
-test('scene registry exposes office, office-2f and rooftop with independent data', () => {
-  assert.deepEqual(sceneOrder, ['office', 'office-2f', 'rooftop']);
+test('scene registry exposes office, office-2f, rooftop and showroom with independent data', () => {
+  assert.deepEqual(sceneOrder, ['office', 'office-2f', 'rooftop', 'showroom']);
   for (const id of sceneOrder) {
     const scene = scenes[id];
     assert.equal(scene.id, id);

@@ -1,6 +1,6 @@
 // 场景布局数据源已经外置到 config/scenes/*.json（schema v1，见 config/schema.md）。
 // 本文件是加载器 / 门面：
-//   - 加载并校验 office / office-2f / rooftop 三份 v1 配置；
+//   - 加载并校验 office / office-2f / rooftop / showroom 四份 v1 配置；
 //   - 把 v1 的数组字段（destinations / furniture / obstacles）适配成现有运行时
 //     形状（destinations 对象、具名几何常量），再把旧具名导出原样暴露给 builder、
 //     server 与测试；
@@ -12,15 +12,18 @@
 import officeConfig from '../config/scenes/office.json' with { type: 'json' };
 import office2fConfig from '../config/scenes/office-2f.json' with { type: 'json' };
 import rooftopConfig from '../config/scenes/rooftop.json' with { type: 'json' };
+import showroomConfig from '../config/scenes/showroom.json' with { type: 'json' };
 import packageJson from '../package.json' with { type: 'json' };
 import { formatErrors, validateSpace } from './config/validator.js';
 
 // 场景配置登记表：顺序即 sceneOrder，也是「新增场景」的唯一登记点。
-// 每份 JSON 是一个完整的 v1 空间配置，当前各含 1 个场景。
+// 每份 JSON 是一个完整的 v1 空间配置，当前各含 1 个场景：
+// office / office-2f / rooftop / showroom。
 const sceneSources = [
   { file: 'config/scenes/office.json', config: officeConfig },
   { file: 'config/scenes/office-2f.json', config: office2fConfig },
   { file: 'config/scenes/rooftop.json', config: rooftopConfig },
+  { file: 'config/scenes/showroom.json', config: showroomConfig },
 ];
 
 function assertValid(config, label) {
@@ -125,6 +128,33 @@ export const sceneOrder = configScenes.map(scene => scene.id);
 export const scenes = Object.fromEntries(
   configScenes.map(scene => [scene.id, adaptScene(scene)]),
 );
+
+// 合并成一个空间时 space 元数据只取第一份（defaultScene 保持 office），但
+// 每份场景 JSON 仍携带自己的 space.theme。客户端切换场景时按 sceneId 取主题，
+// 让「加一份 JSON」同时带来品牌名 / 主色变化；没有单独主题的场景回退到合并空间。
+export const sceneThemes = Object.fromEntries(
+  sceneSources.flatMap(({ config }) => config.scenes.map(scene => [scene.id, config.space.theme])),
+);
+
+// 导览站点：优先用场景声明的 tour.waypoints，label 缺省时按 id / 坐标回退到
+// destinations 的展示名。返回值是稳定的运行时形状，避免 UI 直接读原始 JSON。
+export function tourWaypointsOf(sceneOrId) {
+  const scene = typeof sceneOrId === 'string' ? scenes[sceneOrId] : sceneOrId;
+  const raw = scene?.tour?.waypoints ?? [];
+  const destinations = Object.entries(scene?.destinations ?? {});
+  return raw.map((waypoint, index) => {
+    const named = destinations.find(([id]) => id === waypoint.id)?.[1]
+      ?? destinations.find(([, destination]) => destination.point[0] === waypoint.point[0]
+        && destination.point[1] === waypoint.point[1])?.[1];
+    return {
+      id: waypoint.id ?? `stop-${index + 1}`,
+      point: waypoint.point,
+      label: waypoint.label ?? named?.label ?? `第 ${index + 1} 站`,
+      yaw: waypoint.yaw,
+      dwell: waypoint.dwell,
+    };
+  });
+}
 
 // ── 办公室（1F）具名几何 ─────────────────────────────────────
 // office.js 仍按原具名常量构建主办公区；下面的值全部从 office 场景配置派生，

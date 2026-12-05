@@ -110,9 +110,26 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--f11-accent,
 .location { display: flex; align-items: center; gap: 7px; font-size: 13px; }
 .location-dot { flex: 0 0 7px; height: 7px; border-radius: 50%; background: var(--f11-accent, #168673); }
 .room-status { color: var(--f11-text, #226957); font-size: 11px; }
-.camera-tools { position: absolute; top: 20px; right: 20px; display: flex; gap: 6px; }
-.zone-tools { position: absolute; top: 64px; right: 20px; display: flex; gap: 6px; }
-.scene-tools { position: absolute; top: 108px; right: 20px; display: flex; gap: 6px; }
+/* 右上角工具列：视图 / 场景 / 区域入口共用一列，条目多了自动换行，
+   不再靠固定 top 值堆叠（新增场景或目的地不会互相遮挡）。 */
+.side-tools {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: calc(100% - 40px);
+}
+.camera-tools, .zone-tools, .scene-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 100%;
+}
 .camera-tools button, .zone-tools button, .scene-tools button { padding: 9px 12px; font-size: 12px; }
 .camera-tools button:hover, .zone-tools button:hover, .scene-tools button:hover { background: #e8f0e5; }
 .scene-tools button.is-on { background: var(--f11-accent, #168673); border-color: var(--f11-accent, #168673); color: #fff; }
@@ -179,6 +196,36 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--f11-accent,
 .time-slider { width: 208px; margin: 0; accent-color: var(--f11-accent, #168673); }
 .time-presets { display: flex; gap: 4px; }
 .time-presets button { flex: 1; padding: 3px 0; border: 1px solid #d3ddcf; border-radius: 5px; background: var(--f11-surface, #fff); color: var(--f11-text, #33423b); font-size: 10px; }
+/* 导览条固定在时间面板上方；移动端也沿左侧堆叠，不盖住底部地图与操作区。 */
+.tour-panel {
+  position: absolute;
+  left: 20px;
+  bottom: 120px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 40px);
+  padding: 7px 10px;
+  border: 1px solid #cbd9cc;
+  border-radius: 10px;
+  background: var(--f11-surface, #fafbf3f2);
+  box-shadow: 0 5px 18px #243c2310;
+  color: var(--f11-text, #33423b);
+  font-size: 12px;
+  backdrop-filter: blur(6px);
+}
+.tour-label { max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tour-panel button {
+  padding: 5px 9px;
+  border: 1px solid #d3ddcf;
+  border-radius: 6px;
+  background: var(--f11-surface, #fff);
+  color: var(--f11-text, #33423b);
+  font-size: 11px;
+}
+.tour-panel button:hover { background: #e8f0e5; }
+.tour-panel button:disabled { cursor: not-allowed; opacity: .5; background: #f1f3ea; }
 .map-card { position: absolute; right: 20px; bottom: 20px; width: 181px; padding: 10px; pointer-events: none; }
 .map-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .map-title { font-size: 11px; color: var(--f11-text, #506257); }
@@ -198,7 +245,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--f11-accent,
 .elevator-hint {
   position: absolute;
   left: 50%;
-  bottom: 86px;
+  bottom: 168px;
   transform: translateX(-50%);
   margin: 0;
   padding: 7px 12px;
@@ -214,16 +261,17 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--f11-accent,
 
 @media (max-width: 720px) {
   .entry { background-position: 30% center; }
-  .scene-status { top: 10px; left: 10px; max-width: calc(100% - 152px); }
-  .camera-tools { top: 10px; right: 10px; }
-  .zone-tools { top: 54px; right: 10px; }
-  .scene-tools { top: 98px; right: 10px; }
-  .scene-notice { top: 140px; right: 10px; max-width: 160px; }
-  .camera-tools button, .zone-tools button, .scene-tools button { padding-inline: 8px; }
+  .scene-status { top: 10px; left: 10px; max-width: calc(100% - 20px); }
+  /* 窄屏上把操作列移到状态卡下方，避免与品牌 / 房间状态文字重叠。 */
+  .side-tools { top: 118px; right: 10px; max-width: calc(100% - 20px); }
+  .scene-notice { top: 238px; right: 10px; max-width: 160px; }
+  .camera-tools button, .zone-tools button, .scene-tools button { padding: 7px 8px; font-size: 11px; }
   .time-panel { left: 10px; bottom: 10px; }
   .time-slider { width: 176px; }
+  .tour-panel { left: 10px; bottom: 122px; max-width: calc(100% - 20px); }
+  .tour-label { max-width: 40vw; }
   .map-card { right: 10px; bottom: 10px; width: 126px; padding: 7px; }
-  .elevator-hint { bottom: 72px; font-size: 11px; }
+  .elevator-hint { bottom: 176px; font-size: 11px; }
 }
 
 /* At 320px the map card and the time panel would collide; a narrower slider

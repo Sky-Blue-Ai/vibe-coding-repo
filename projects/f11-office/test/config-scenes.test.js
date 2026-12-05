@@ -7,8 +7,8 @@ import {
 // S1b：场景数据来自 config/scenes/*.json。加载器会在 import 时用 S1a 的
 // validator 校验每份配置；这里只断言加载结果与 configHash 的稳定性契约。
 
-test('scene configs load into the same three-scene registry', () => {
-  assert.deepEqual(sceneOrder, ['office', 'office-2f', 'rooftop']);
+test('scene configs load into the same four-scene registry', () => {
+  assert.deepEqual(sceneOrder, ['office', 'office-2f', 'rooftop', 'showroom']);
   assert.equal(schemaVersion, 1);
   assert.equal(spaceConfig.space.defaultScene, 'office');
   for (const id of sceneOrder) {

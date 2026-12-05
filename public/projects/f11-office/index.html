@@ -8,8 +8,8 @@
   <!-- 多人联机服务地址：仅通过全局变量配置，由部署方在入口 module 之前设置。
        出于安全考虑不支持 URL 参数（?server= 会把访客昵称发送到任意地址）。
        例：<script>window.F11_OFFICE_SERVER = 'wss://office.example.com'</script> -->
-  <script type="module" crossorigin src="/vibe-coding-repo/projects/f11-office/assets/index-Dt3IKAsp.js"></script>
-  <link rel="stylesheet" crossorigin href="/vibe-coding-repo/projects/f11-office/assets/index-DfosHp-V.css">
+  <script type="module" crossorigin src="/vibe-coding-repo/projects/f11-office/assets/index-zk35s26r.js"></script>
+  <link rel="stylesheet" crossorigin href="/vibe-coding-repo/projects/f11-office/assets/index-FCMhvdpq.css">
 </head>
 <body>
   <main id="entry" class="entry" aria-labelledby="entry-title">
@@ -33,18 +33,13 @@
       <div class="location" role="status"><span class="location-dot"></span><span id="location">走廊入口</span></div>
       <div id="room-status" class="room-status" role="status">连接多人房间…</div>
     </div>
-    <div class="camera-tools" aria-label="视图控制">
-      <button id="view-mode" type="button">全景视角</button>
-      <button id="reset-camera" type="button">重置视角</button>
-    </div>
-    <div class="zone-tools" aria-label="区域快捷入口">
-      <button id="go-reception" type="button">去接待区</button>
-      <button id="go-pantry" type="button">去茶水间</button>
-    </div>
-    <div class="scene-tools" aria-label="场景切换">
-      <button id="scene-office" type="button" aria-pressed="true">办公室</button>
-      <button id="scene-office-2f" type="button" aria-pressed="false">2F</button>
-      <button id="scene-rooftop" type="button" aria-pressed="false">天台</button>
+    <div class="side-tools">
+      <div class="camera-tools" aria-label="视图控制">
+        <button id="view-mode" type="button">全景视角</button>
+        <button id="reset-camera" type="button">重置视角</button>
+      </div>
+      <div id="scene-tools" class="scene-tools" aria-label="场景切换"></div>
+      <div id="zone-tools" class="zone-tools" aria-label="区域快捷入口"></div>
     </div>
     <p id="scene-notice" class="scene-notice" role="status" hidden></p>
     <p id="elevator-hint" class="elevator-hint" role="status" hidden></p>

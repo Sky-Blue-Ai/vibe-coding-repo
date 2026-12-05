@@ -1,0 +1,846 @@
+{
+  "schemaVersion": 1,
+  "space": {
+    "id": "f11-showroom",
+    "label": "F11 设计周展厅",
+    "defaultScene": "showroom",
+    "theme": {
+      "brand": {
+        "name": "F11 设计周",
+        "logoText": "F11",
+        "fontFamily": "PingFang SC"
+      },
+      "palette": {
+        "accent": "#b4552f",
+        "background": "#f4efe6",
+        "surface": "#fffaf0",
+        "text": "#2c2620"
+      },
+      "materials": {
+        "wood": "#c09163",
+        "metal": "#4c575a",
+        "fabric": "#7f9187",
+        "stone": "#c8c0b2",
+        "plant": "#5c7e50"
+      }
+    }
+  },
+  "scenes": [
+    {
+      "id": "showroom",
+      "label": "展厅",
+      "floorLabel": "展厅",
+      "mapTitle": "展厅导览图",
+      "spawn": [
+        0,
+        5.8
+      ],
+      "spawnYaw": 3.141592653589793,
+      "build": "zones",
+      "camera": {
+        "floor": [
+          [
+            -9,
+            -7
+          ],
+          [
+            9,
+            -7
+          ],
+          [
+            9,
+            7
+          ],
+          [
+            -9,
+            7
+          ]
+        ],
+        "overview": {
+          "target": [
+            0,
+            0,
+            0
+          ],
+          "position": [
+            0,
+            21,
+            15
+          ]
+        },
+        "follow": {
+          "yaw": 3.141592653589793,
+          "pitch": -0.25,
+          "eyeHeight": 1.65,
+          "followDistance": 2.5
+        }
+      },
+      "destinations": [
+        {
+          "id": "entry",
+          "point": [
+            0,
+            5.8
+          ],
+          "label": "展厅入口"
+        },
+        {
+          "id": "booth-a",
+          "point": [
+            -6.3,
+            -4.4
+          ],
+          "label": "A 展位 · 家具工坊"
+        },
+        {
+          "id": "booth-b",
+          "point": [
+            -2.1,
+            -4.4
+          ],
+          "label": "B 展位 · 互动实验室"
+        },
+        {
+          "id": "booth-c",
+          "point": [
+            2.1,
+            -4.4
+          ],
+          "label": "C 展位 · 自托管"
+        }
+      ],
+      "tour": {
+        "waypoints": [
+          {
+            "id": "entry",
+            "point": [
+              0,
+              5.8
+            ],
+            "label": "展厅入口",
+            "yaw": 3.1416,
+            "dwell": 4
+          },
+          {
+            "id": "booth-a",
+            "point": [
+              -6.3,
+              -4.4
+            ],
+            "label": "A 展位 · 家具工坊",
+            "yaw": 3.1416,
+            "dwell": 5
+          },
+          {
+            "id": "booth-b",
+            "point": [
+              -2.1,
+              -4.4
+            ],
+            "label": "B 展位 · 互动实验室",
+            "yaw": 3.1416,
+            "dwell": 5
+          },
+          {
+            "id": "booth-c",
+            "point": [
+              2.1,
+              -4.4
+            ],
+            "label": "C 展位 · 自托管",
+            "yaw": 3.1416,
+            "dwell": 5
+          }
+        ]
+      },
+      "zones": [
+        {
+          "id": "showroom-hall",
+          "label": "展厅",
+          "build": "zones",
+          "boundary": "exterior",
+          "floor": [
+            [
+              -9,
+              -7
+            ],
+            [
+              9,
+              -7
+            ],
+            [
+              9,
+              7
+            ],
+            [
+              -9,
+              7
+            ]
+          ],
+          "walls": [
+            [
+              [
+                -9,
+                -7
+              ],
+              [
+                9,
+                -7
+              ]
+            ],
+            [
+              [
+                9,
+                -7
+              ],
+              [
+                9,
+                7
+              ]
+            ],
+            [
+              [
+                9,
+                7
+              ],
+              [
+                -9,
+                7
+              ]
+            ],
+            [
+              [
+                -9,
+                7
+              ],
+              [
+                -9,
+                -7
+              ]
+            ]
+          ],
+          "areas": [
+            {
+              "id": "booth-a-area",
+              "polygon": [
+                [
+                  -7.9,
+                  -7
+                ],
+                [
+                  -4.7,
+                  -7
+                ],
+                [
+                  -4.7,
+                  -4.2
+                ],
+                [
+                  -7.9,
+                  -4.2
+                ]
+              ],
+              "fill": "#e6dccb",
+              "label": "A 展位"
+            },
+            {
+              "id": "booth-b-area",
+              "polygon": [
+                [
+                  -3.7,
+                  -7
+                ],
+                [
+                  -0.5,
+                  -7
+                ],
+                [
+                  -0.5,
+                  -4.2
+                ],
+                [
+                  -3.7,
+                  -4.2
+                ]
+              ],
+              "fill": "#e6dccb",
+              "label": "B 展位"
+            },
+            {
+              "id": "booth-c-area",
+              "polygon": [
+                [
+                  0.5,
+                  -7
+                ],
+                [
+                  3.7,
+                  -7
+                ],
+                [
+                  3.7,
+                  -4.2
+                ],
+                [
+                  0.5,
+                  -4.2
+                ]
+              ],
+              "fill": "#e6dccb",
+              "label": "C 展位"
+            },
+            {
+              "id": "booth-d-area",
+              "polygon": [
+                [
+                  4.7,
+                  -7
+                ],
+                [
+                  7.9,
+                  -7
+                ],
+                [
+                  7.9,
+                  -4.2
+                ],
+                [
+                  4.7,
+                  -4.2
+                ]
+              ],
+              "fill": "#e6dccb",
+              "label": "D 展位"
+            },
+            {
+              "id": "entry-area",
+              "polygon": [
+                [
+                  -3.5,
+                  4.9
+                ],
+                [
+                  3.5,
+                  4.9
+                ],
+                [
+                  3.5,
+                  6.3
+                ],
+                [
+                  -3.5,
+                  6.3
+                ]
+              ],
+              "fill": null,
+              "label": "展厅入口"
+            },
+            {
+              "id": "aisle-area",
+              "polygon": [
+                [
+                  -8.6,
+                  -4.1
+                ],
+                [
+                  8.6,
+                  -4.1
+                ],
+                [
+                  8.6,
+                  4.9
+                ],
+                [
+                  -8.6,
+                  4.9
+                ]
+              ],
+              "fill": null,
+              "label": "导览通道"
+            }
+          ],
+          "obstacles": [
+            {
+              "id": "booth-a-obstacle",
+              "x": -6.3,
+              "z": -6.4,
+              "width": 3.2,
+              "depth": 1.8
+            },
+            {
+              "id": "booth-b-obstacle",
+              "x": -2.1,
+              "z": -6.4,
+              "width": 3.2,
+              "depth": 1.8
+            },
+            {
+              "id": "booth-c-obstacle",
+              "x": 2.1,
+              "z": -6.4,
+              "width": 3.2,
+              "depth": 1.8
+            },
+            {
+              "id": "booth-d-obstacle",
+              "x": 6.3,
+              "z": -6.4,
+              "width": 3.2,
+              "depth": 1.8
+            },
+            {
+              "id": "reception-counter",
+              "x": -7.2,
+              "z": 4.7,
+              "width": 2.4,
+              "depth": 0.6
+            },
+            {
+              "id": "kiosk",
+              "x": 8.1,
+              "z": 4.7,
+              "width": 0.8,
+              "depth": 0.55
+            },
+            {
+              "id": "planter-nw",
+              "x": -8.2,
+              "z": -2.6,
+              "width": 0.7,
+              "depth": 0.7
+            },
+            {
+              "id": "planter-ne",
+              "x": 8.2,
+              "z": -2.6,
+              "width": 0.7,
+              "depth": 0.7
+            },
+            {
+              "id": "planter-sw",
+              "x": -8.2,
+              "z": 3.6,
+              "width": 0.7,
+              "depth": 0.7
+            },
+            {
+              "id": "planter-se",
+              "x": 8.2,
+              "z": 3.6,
+              "width": 0.7,
+              "depth": 0.7
+            }
+          ],
+          "seats": [
+            {
+              "id": "booth-a-seat",
+              "x": -4.85,
+              "z": -4,
+              "facing": -1,
+              "label": "A 展位座椅",
+              "height": 0.5,
+              "style": "stool"
+            },
+            {
+              "id": "booth-b-seat",
+              "x": -0.65,
+              "z": -4,
+              "facing": -1,
+              "label": "B 展位座椅",
+              "height": 0.5,
+              "style": "stool"
+            },
+            {
+              "id": "booth-c-seat",
+              "x": 3.55,
+              "z": -4,
+              "facing": -1,
+              "label": "C 展位座椅",
+              "height": 0.5,
+              "style": "stool"
+            },
+            {
+              "id": "booth-d-seat",
+              "x": 7.75,
+              "z": -4,
+              "facing": -1,
+              "label": "D 展位座椅",
+              "height": 0.5,
+              "style": "stool"
+            }
+          ],
+          "furniture": [
+            {
+              "kind": "booth",
+              "x": -6.3,
+              "z": -6.4,
+              "width": 3.2,
+              "depth": 1.8,
+              "height": 2.4,
+              "color": "#c9b18d",
+              "text": "S3a · 家具工坊"
+            },
+            {
+              "kind": "booth",
+              "x": -2.1,
+              "z": -6.4,
+              "width": 3.2,
+              "depth": 1.8,
+              "height": 2.4,
+              "color": "#b9c4b4",
+              "text": "S1c · 互动实验室"
+            },
+            {
+              "kind": "booth",
+              "x": 2.1,
+              "z": -6.4,
+              "width": 3.2,
+              "depth": 1.8,
+              "height": 2.4,
+              "color": "#c3b7c9",
+              "text": "S4a · 自托管"
+            },
+            {
+              "kind": "booth",
+              "x": 6.3,
+              "z": -6.4,
+              "width": 3.2,
+              "depth": 1.8,
+              "height": 2.4,
+              "color": "#c9c0a8",
+              "text": "S2b · SDK 命令"
+            },
+            {
+              "kind": "poster",
+              "x": -6.3,
+              "z": -7.16,
+              "width": 1.2,
+              "height": 1.4,
+              "depth": 0.06,
+              "color": "#f4ead7",
+              "text": "展位 A"
+            },
+            {
+              "kind": "poster",
+              "x": -2.1,
+              "z": -7.16,
+              "width": 1.2,
+              "height": 1.4,
+              "depth": 0.06,
+              "color": "#e6efe3",
+              "text": "展位 B"
+            },
+            {
+              "kind": "poster",
+              "x": 2.1,
+              "z": -7.16,
+              "width": 1.2,
+              "height": 1.4,
+              "depth": 0.06,
+              "color": "#ece3f0",
+              "text": "展位 C"
+            },
+            {
+              "kind": "poster",
+              "x": 6.3,
+              "z": -7.16,
+              "width": 1.2,
+              "height": 1.4,
+              "depth": 0.06,
+              "color": "#f2ecd9",
+              "text": "展位 D"
+            },
+            {
+              "kind": "lamp",
+              "x": -4.35,
+              "z": -5.9,
+              "width": 0.4,
+              "height": 2.6,
+              "depth": 0.4
+            },
+            {
+              "kind": "lamp",
+              "x": -0.15,
+              "z": -5.9,
+              "width": 0.4,
+              "height": 2.6,
+              "depth": 0.4
+            },
+            {
+              "kind": "lamp",
+              "x": 4.05,
+              "z": -5.9,
+              "width": 0.4,
+              "height": 2.6,
+              "depth": 0.4
+            },
+            {
+              "kind": "lamp",
+              "x": 8.25,
+              "z": -5.9,
+              "width": 0.4,
+              "height": 2.6,
+              "depth": 0.4
+            },
+            {
+              "kind": "counter",
+              "x": -7.2,
+              "z": 4.7,
+              "width": 2.4,
+              "depth": 0.6,
+              "height": 1,
+              "color": "#b98a5e"
+            },
+            {
+              "kind": "kiosk",
+              "x": 8.1,
+              "z": 4.7,
+              "width": 0.8,
+              "depth": 0.55,
+              "height": 1.55,
+              "color": "#2b373a",
+              "text": "导览信息"
+            },
+            {
+              "kind": "rug",
+              "x": 0,
+              "z": 1.5,
+              "width": 6,
+              "depth": 3,
+              "height": 0.02,
+              "color": "#b7a289"
+            },
+            {
+              "kind": "planter",
+              "x": -8.2,
+              "z": -2.6,
+              "width": 0.7,
+              "depth": 0.7,
+              "height": 0.62,
+              "color": "#456f47"
+            },
+            {
+              "kind": "planter",
+              "x": 8.2,
+              "z": -2.6,
+              "width": 0.7,
+              "depth": 0.7,
+              "height": 0.62,
+              "color": "#456f47"
+            },
+            {
+              "kind": "planter",
+              "x": -8.2,
+              "z": 3.6,
+              "width": 0.7,
+              "depth": 0.7,
+              "height": 0.62,
+              "color": "#456f47"
+            },
+            {
+              "kind": "planter",
+              "x": 8.2,
+              "z": 3.6,
+              "width": 0.7,
+              "depth": 0.7,
+              "height": 0.62,
+              "color": "#456f47"
+            }
+          ],
+          "labels": [
+            {
+              "text": "展位 A",
+              "x": -6.5,
+              "z": -4.45,
+              "width": 2,
+              "color": "#4a392a"
+            },
+            {
+              "text": "展位 B",
+              "x": -2.3,
+              "z": -4.45,
+              "width": 2,
+              "color": "#4a392a"
+            },
+            {
+              "text": "展位 C",
+              "x": 1.9,
+              "z": -4.45,
+              "width": 2,
+              "color": "#4a392a"
+            },
+            {
+              "text": "展位 D",
+              "x": 6.1,
+              "z": -4.45,
+              "width": 2,
+              "color": "#4a392a"
+            }
+          ],
+          "interactables": [
+            {
+              "id": "spot-a",
+              "kind": "state",
+              "label": "A 展位聚光灯",
+              "center": [
+                -6.3,
+                -5
+              ],
+              "actions": [
+                "toggle"
+              ],
+              "radius": 2.4,
+              "initial": true
+            },
+            {
+              "id": "spot-b",
+              "kind": "state",
+              "label": "B 展位聚光灯",
+              "center": [
+                -2.1,
+                -5
+              ],
+              "actions": [
+                "toggle"
+              ],
+              "radius": 2.4,
+              "initial": true
+            },
+            {
+              "id": "spot-c",
+              "kind": "state",
+              "label": "C 展位聚光灯",
+              "center": [
+                2.1,
+                -5
+              ],
+              "actions": [
+                "toggle"
+              ],
+              "radius": 2.4,
+              "initial": true
+            },
+            {
+              "id": "spot-d",
+              "kind": "state",
+              "label": "D 展位聚光灯",
+              "center": [
+                6.3,
+                -5
+              ],
+              "actions": [
+                "toggle"
+              ],
+              "radius": 2.4,
+              "initial": true
+            }
+          ],
+          "map": {
+            "fill": "#e9e3d7",
+            "stroke": "#b9a98f"
+          },
+          "mapFurniture": [
+            {
+              "x": -6.3,
+              "z": -6.4,
+              "width": 3.2,
+              "depth": 1.8,
+              "color": "#b49566"
+            },
+            {
+              "x": -2.1,
+              "z": -6.4,
+              "width": 3.2,
+              "depth": 1.8,
+              "color": "#8f9d8d"
+            },
+            {
+              "x": 2.1,
+              "z": -6.4,
+              "width": 3.2,
+              "depth": 1.8,
+              "color": "#9c8ca3"
+            },
+            {
+              "x": 6.3,
+              "z": -6.4,
+              "width": 3.2,
+              "depth": 1.8,
+              "color": "#a89e86"
+            },
+            {
+              "x": -4.85,
+              "z": -4,
+              "width": 0.5,
+              "depth": 0.5,
+              "color": "#7b8b7d"
+            },
+            {
+              "x": -0.65,
+              "z": -4,
+              "width": 0.5,
+              "depth": 0.5,
+              "color": "#7b8b7d"
+            },
+            {
+              "x": 3.55,
+              "z": -4,
+              "width": 0.5,
+              "depth": 0.5,
+              "color": "#7b8b7d"
+            },
+            {
+              "x": 7.75,
+              "z": -4,
+              "width": 0.5,
+              "depth": 0.5,
+              "color": "#7b8b7d"
+            },
+            {
+              "x": -7.2,
+              "z": 4.7,
+              "width": 2.4,
+              "depth": 0.6,
+              "color": "#a17b52"
+            },
+            {
+              "x": 8.1,
+              "z": 4.7,
+              "width": 0.8,
+              "depth": 0.55,
+              "color": "#344144"
+            },
+            {
+              "x": -8.2,
+              "z": -2.6,
+              "width": 0.7,
+              "depth": 0.7,
+              "color": "#456f47"
+            },
+            {
+              "x": 8.2,
+              "z": -2.6,
+              "width": 0.7,
+              "depth": 0.7,
+              "color": "#456f47"
+            },
+            {
+              "x": -8.2,
+              "z": 3.6,
+              "width": 0.7,
+              "depth": 0.7,
+              "color": "#456f47"
+            },
+            {
+              "x": 8.2,
+              "z": 3.6,
+              "width": 0.7,
+              "depth": 0.7,
+              "color": "#456f47"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

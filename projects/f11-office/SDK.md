@@ -165,7 +165,9 @@ npm run test:sdk-commands  # S2b：改名延迟 / 非法名 / 默认拒绝传送
 ## 主题 token（S3a）
 
 配置的 `space.theme` 提供默认品牌与配色；`options.theme` 与 `setTheme(patch)`
-都只合并传入的字段：
+都只合并传入的字段。S3b 起每个场景 JSON 可以带自己的 `space.theme`，切场景时
+（如 `switchScene('showroom')`）会改用该场景的品牌名 / palette，`options.theme`
+与运行期 `setTheme()` 的局部覆盖继续叠加在场景主题之上：
 
 ```js
 const space = createSpace(container, {
