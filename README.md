@@ -46,7 +46,8 @@
 │   │   ├── zones.js            # 接待区、茶水间等新增区域的程序化几何
 │   │   ├── sdk/createSpace.js  # 可嵌入核心：创建 / 事件 / 销毁 / 宿主命令（S2a/S2b）
 │   │   └── ...
-│   ├── SDK.md                  # createSpace API 与事件表
+│   ├── embed.html              # iframe 宿主壳 + 同源示例（S2c，postMessage 协议）
+│   ├── SDK.md                  # createSpace API、事件表与 iframe 协议
 │   ├── DEPLOY.md               # Docker / 静态 + 独立 WS / HTTPS / 故障排查
 │   ├── test/                   # node:test 布局、寻路与座位可达性测试
 │   ├── server/                 # Express + Colyseus 房间服务
@@ -101,6 +102,11 @@
 `projects/f11-office` 保存完整源码（Three.js 前端 + Express / Colyseus 服务端）。工作台上的入口在「06 项目实战」的第一张卡片：
 
 <https://sky-blue-ai.github.io/vibe-coding-repo/projects/f11-office/>
+
+**iframe 嵌入**：`projects/f11-office/embed.html` 是一个无需宿主构建工具的 postMessage 壳。
+直接打开 <https://sky-blue-ai.github.io/vibe-coding-repo/projects/f11-office/embed.html>
+即可看到同源宿主示例；最小接入片段、消息 / 命令 / 事件表与跨域注意事项见
+[`projects/f11-office/SDK.md`](projects/f11-office/SDK.md) 的「iframe 嵌入（S2c）」。
 
 ### 本地启动（含多人联机）
 

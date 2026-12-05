@@ -12,7 +12,8 @@
     "test:sdk": "node scripts/headless-sdk-lifecycle.mjs",
     "test:sdk-events": "node scripts/headless-sdk-events.mjs",
     "check:docker": "node scripts/check-docker.mjs",
-    "test:sdk-commands": "node scripts/check-sdk-commands.mjs"
+    "test:sdk-commands": "node scripts/check-sdk-commands.mjs",
+    "test:embed": "node scripts/headless-embed.mjs"
   },
   "private": true,
   "type": "module",
