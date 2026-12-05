@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { destinations, elevators, sceneOrder, scenes, seatApproaches, seatsIn, zoneLabelAtFor } from '../layout.js';
+import {
+  destinations, elevators, isSceneId, sceneOrder, scenes, seatApproaches, seatsIn,
+  zoneLabelAtFor,
+} from '../layout.js';
 import { sceneNavigations } from '../navigation.js';
 import { buildAvatar, buildOffice, officeShared, poseAvatar } from '../office.js';
 import { buildZones, zonesShared } from '../zones.js';
@@ -19,6 +22,7 @@ import {
 } from '../interactView.js';
 import { periodName } from '../props.js';
 import { addEveningLight } from '../finishes.js';
+import { nameChangeCheck, teleportCheck } from '../roomRules.js';
 import '../style.css';
 
 // 空容器时由 SDK 生成的覆盖层。id / class 与 index.html 的静态标记保持一致，
@@ -79,7 +83,9 @@ export function createSpace(container, options = {}) {
   if (!container || container.nodeType !== 1) {
     throw new TypeError('createSpace(container, options): container 必须是 DOM 元素');
   }
-  const { name = '访客', debug = import.meta.env.DEV } = options;
+  const { name: initialName = '访客', debug = import.meta.env.DEV } = options;
+  // 宿主可运行时 setName；角色名字牌 / getState / 状态栏都读取这一份。
+  let name = initialName;
   const root = container;
   // 独立页面沿用 index.html 的静态标记；嵌入式宿主可以只给一个空容器。
   // SDK 自己插入的节点单独记账：destroy 时只移除这些节点（以及自己加的
@@ -171,6 +177,103 @@ export function createSpace(container, options = {}) {
     }
   }
 
+  // 命令失败统一用带 code 的 Error reject；宿主既可以用 Promise.catch，
+  // 也可以读取 error.code（invalid-name / bad-scene / not-walkable /
+  // not-authorized / unknown-scene / same-scene / too-frequent / busy /
+  // disconnected / destroyed）。
+  function commandError(code, message = code) {
+    const error = new Error(message);
+    error.code = code;
+    return error;
+  }
+
+  // 名字牌是 buildAvatar 里的 CanvasTexture。改名时原地重绘同一张 canvas，
+  // 不重建整个角色（避免座位 / 相机 / 引用抖动）；peer 改名走同一条路径。
+  function paintLabel(canvas, label) {
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    const width = canvas.width, height = canvas.height;
+    context.clearRect(0, 0, width, height);
+    context.fillStyle = '#f8f6e6';
+    context.beginPath();
+    context.roundRect(5, 6, width - 10, height - 12, 22);
+    context.fill();
+    const base = Math.round(height * .55);
+    context.font = `700 ${base}px system-ui, sans-serif`;
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.fillStyle = '#17372d';
+    const measured = context.measureText(label).width;
+    const max = width - 52;
+    if (measured > max) {
+      context.font = `700 ${Math.floor(base * max / measured)}px system-ui, sans-serif`;
+    }
+    context.fillText(label, width / 2, height / 2);
+  }
+
+  function updateCharacterLabel(character, label) {
+    let tag = null;
+    character?.body?.traverse?.(object => {
+      if (!tag && object.isMesh && typeof object.material?.map?.image?.getContext === 'function') {
+        tag = object;
+      }
+    });
+    // buildAvatar 只有名字牌带 canvas 纹理；没有（或名字为空）就跳过。
+    if (!tag) return false;
+    paintLabel(tag.material.map.image, label);
+    tag.material.map.needsUpdate = true;
+    return true;
+  }
+
+  function applyOwnName(nextName) {
+    name = nextName;
+    if (avatar) updateCharacterLabel(avatar, name);
+  }
+
+  function settleSwitch(ok, payload) {
+    const deferred = switchDeferred;
+    switchDeferred = null;
+    if (!deferred) return;
+    if (ok) deferred.resolve(payload);
+    else deferred.reject(payload);
+  }
+
+  function settleName(ok, payload) {
+    const deferred = pendingName;
+    pendingName = null;
+    if (!deferred) return;
+    if (ok) deferred.resolve(payload);
+    else deferred.reject(payload);
+  }
+
+  function settleTeleport(ok, payload) {
+    const deferred = pendingTeleport;
+    pendingTeleport = null;
+    if (!deferred) return;
+    if (ok) deferred.resolve(payload);
+    else deferred.reject(payload);
+  }
+
+  // 单机 / 联机 ack 共用的传送落点：清掉寻路与座位，写入坐标并同步相机。
+  function applyTeleportPosition(targetScene, x, z, heading) {
+    if (targetScene !== sceneId && scenes[targetScene]) loadScene(targetScene);
+    seated = null;
+    awaitingSeat = null;
+    pendingSeat = null;
+    route = [];
+    pressed.clear();
+    marker.visible = false;
+    markerUntil = 0;
+    position.set(x, 0, z);
+    if (Number.isFinite(heading)) {
+      avatar.body.rotation.y = heading;
+      if (following) yaw = heading;
+    }
+    if (following) updateFollowCamera();
+    updateRoute();
+    updateSceneControls();
+  }
+
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
@@ -191,6 +294,9 @@ export function createSpace(container, options = {}) {
         return true;
       },
       getState: () => ({ sceneId: 'office', sceneLabel: '', self: null, peerCount: 0, onlineCount: 0, online: false, destroyed }),
+      setName: () => Promise.reject(commandError('webgl-unavailable', '3D 视图不可用')),
+      switchScene: () => Promise.reject(commandError('webgl-unavailable', '3D 视图不可用')),
+      teleport: () => Promise.reject(commandError('webgl-unavailable', '3D 视图不可用')),
     };
   }
 
@@ -300,6 +406,12 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
   const remoteInteracts = [];
   let interactionNotice = { text: '', until: 0 };
   let network = null;
+  // 宿主命令（setName / switchScene / teleport）的 Promise 在途状态。
+  // request 与服务端 ack 对应；断线 / destroy 时统一 reject，避免悬挂。
+  let commandRequest = 0;
+  let pendingName = null;
+  let pendingTeleport = null;
+  let switchDeferred = null;
   const position = new THREE.Vector3();
   const pressed = new Set();
   const peers = new Map();
@@ -441,18 +553,24 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
 
   // 场景按钮与电梯共用的切换入口：单机本地 loadScene，联机走 switch-scene
   // 并等待 ack；loading 期间的输入门控与 C3 完全一致。
-  function requestSceneSwitch(target) {
+  function requestSceneSwitch(target, deferred = null) {
     const intent = sceneSwitchIntent({
       online: Boolean(network?.online),
       currentSceneId: sceneId,
       targetSceneId: target,
       switching: sceneSwitching,
     });
-    if (intent === 'busy' || intent === 'none') return;
+    if (intent === 'busy' || intent === 'none') {
+      // SDK 命令需要明确失败；UI 按钮保持原来的静默行为。
+      deferred?.reject(commandError(intent === 'busy' ? 'busy' : 'same-scene',
+        intent === 'busy' ? '场景切换正在进行中' : '已经在该场景'));
+      return;
+    }
     if (intent === 'local') {
       // 单机模式：保持原有的本地切换，不经过服务端。
       // sceneChange 在 loadScene 完成（出生点 / 座位已就位）后同步派发。
       emitSceneChange(loadScene(target));
+      deferred?.resolve({ sceneId, label: sceneDef?.label ?? sceneId });
       return;
     }
     sceneSwitching = true;
@@ -475,8 +593,13 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
       // 连接状态刚变化：不要卡在 loading；离线时改为本地切换。
       sceneSwitching = false;
       pendingSceneSwitch = null;
-      if (network?.online) notifyScene('切换场景失败');
-      else loadScene(target);
+      if (network?.online) {
+        notifyScene('切换场景失败');
+        deferred?.reject(commandError('switch-failed', '切换场景失败'));
+      } else {
+        emitSceneChange(loadScene(target));
+        deferred?.resolve({ sceneId, label: sceneDef?.label ?? sceneId });
+      }
     }
   }
 
@@ -898,6 +1021,9 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
           character.body.rotation.y = player.heading;
           peer = { character, color, seatId: '', player };
           peers.set(id, peer);
+        } else if (peer.player?.name !== player.name) {
+          // 同房间改名：服务端 schema 会推新 name，这里原地重绘名字牌。
+          updateCharacterLabel(peer.character, player.name);
         }
         peer.player = player;
       }
@@ -981,6 +1107,7 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
       updateSceneControls();
       // 服务端 ack 的出生点 / 座位已经被应用：此时宿主 getState() 看到的是权威快照。
       emitSceneChange(previousSceneId);
+      settleSwitch(true, { sceneId, label: sceneDef?.label ?? sceneId });
     },
     onSceneError(message) {
       if (destroyed) return;
@@ -990,6 +1117,43 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
       const text = sceneErrorMessage(message.reason);
       notifyScene(text);
       emit('error', { code: 'scene-switch', reason: message.reason ?? 'unknown', message: text });
+      settleSwitch(false, commandError(message.reason ?? 'scene-switch', text));
+    },
+    onNameChanged(message) {
+      if (destroyed) return;
+      if (message?.disconnected) {
+        settleName(false, commandError('disconnected', '连接已断开'));
+        return;
+      }
+      // 其他玩家的改名由 schema 同步经 onPeers 更新名字牌；这里只处理自己的 ack。
+      if (message?.sessionId !== network?.sessionId || !pendingName) return;
+      if (pendingName.request !== null && message.request !== null
+        && message.request !== pendingName.request) return;
+      if (message.ok) {
+        applyOwnName(message.name);
+        settleName(true, message.name);
+      } else {
+        settleName(false, commandError(message.reason ?? 'invalid-name', '名字无效'));
+      }
+    },
+    onTeleportResult(message) {
+      if (destroyed) return;
+      if (message?.disconnected) {
+        settleTeleport(false, commandError('disconnected', '连接已断开'));
+        return;
+      }
+      if (message?.sessionId !== network?.sessionId || !pendingTeleport) return;
+      if (pendingTeleport.request !== null && message.request !== null
+        && message.request !== pendingTeleport.request) return;
+      if (!message.ok) {
+        settleTeleport(false, commandError(message.reason ?? 'not-authorized', '传送被拒绝'));
+        return;
+      }
+      // ack 是权威落点：跨场景时重建场景，再写入服务端坐标。
+      applyTeleportPosition(message.sceneId, message.x, message.z, message.heading);
+      settleTeleport(true, {
+        sceneId: message.sceneId, x: message.x, z: message.z, heading: message.heading,
+      });
     },
   });
 
@@ -1484,6 +1648,76 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     renderer.render(scene, following ? followCamera : camera);
   });
 
+  // ── 宿主命令（S2b）────────────────────────────────────────
+  // 统一契约：成功 resolve 结果对象，失败 reject 带 code 的 Error。
+  // 参数错误在本地同步拒绝，不浪费一次服务端往返；服务端仍是最终权威。
+  function setName(input) {
+    return new Promise((resolve, reject) => {
+      if (destroyed) return reject(commandError('destroyed', '实例已销毁'));
+      const check = nameChangeCheck(input);
+      if (!check.ok) return reject(commandError('invalid-name', '名字不能为空且最多 12 个字符'));
+      if (pendingName) return reject(commandError('busy', '上一次改名还在确认中'));
+      if (!network?.online) {
+        // 单机：本地名字牌与 getState 立即生效。
+        applyOwnName(check.name);
+        return resolve(check.name);
+      }
+      const request = ++commandRequest;
+      pendingName = { request, resolve, reject };
+      if (!network.setName(check.name, request)) {
+        settleName(false, commandError('disconnected', '连接已断开'));
+      }
+    });
+  }
+
+  function switchScene(target) {
+    return new Promise((resolve, reject) => {
+      if (destroyed) return reject(commandError('destroyed', '实例已销毁'));
+      if (!isSceneId(target)) return reject(commandError('bad-scene', '未知场景'));
+      if (target === sceneId) return reject(commandError('same-scene', '已经在该场景'));
+      if (switchDeferred) return reject(commandError('busy', '场景切换正在进行中'));
+      switchDeferred = { resolve, reject };
+      requestSceneSwitch(target, switchDeferred);
+    });
+  }
+
+  function teleport(options = {}) {
+    return new Promise((resolve, reject) => {
+      if (destroyed) return reject(commandError('destroyed', '实例已销毁'));
+      const targetScene = options?.sceneId ?? sceneId;
+      const { x, z } = options ?? {};
+      const online = Boolean(network?.online);
+      if (!online) {
+        // 单机校验与联机服务端共用 teleportCheck（allowTeleport=true 只是
+        // 跳过授权位，仍强制场景白名单与导航可走）。
+        const check = teleportCheck({ allowTeleport: true, sceneId: targetScene, x, z });
+        if (!check.ok) {
+          return reject(commandError(check.reason,
+            check.reason === 'bad-scene' ? '未知场景' : '目标点不可走'));
+        }
+        applyTeleportPosition(check.sceneId, check.x, check.z, undefined);
+        return resolve({ sceneId: check.sceneId, x: check.x, z: check.z });
+      }
+      // 联机安全边界：window 标志只用于提前返回同样的 not-authorized；
+      // 即使宿主伪造它为 true，服务端没有 ALLOW_TELEPORT=1 仍会拒绝。
+      const allowed = globalThis.window?.F11_ALLOW_TELEPORT === true;
+      const check = teleportCheck({
+        allowTeleport: allowed, sceneId: targetScene, x, z,
+      });
+      if (!check.ok) {
+        return reject(commandError(check.reason,
+          check.reason === 'not-authorized' ? '联机传送未开放'
+            : check.reason === 'bad-scene' ? '未知场景' : '目标点不可走'));
+      }
+      if (pendingTeleport) return reject(commandError('busy', '上一次传送还在确认中'));
+      const request = ++commandRequest;
+      pendingTeleport = { request, resolve, reject };
+      if (!network.teleport(check.sceneId, check.x, check.z, request)) {
+        settleTeleport(false, commandError('disconnected', '连接已断开'));
+      }
+    });
+  }
+
   function getState() {
     return {
       sceneId,
@@ -1511,6 +1745,10 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     if (destroyed) return false;
     // 先置位：正在排队的网络回调 / 微任务 / 定时器都不再派发事件。
     destroyed = true;
+    // 在途命令不能悬挂：destroy 后统一以 destroyed 拒绝。
+    settleSwitch(false, commandError('destroyed', '实例已销毁'));
+    settleName(false, commandError('destroyed', '实例已销毁'));
+    settleTeleport(false, commandError('destroyed', '实例已销毁'));
     renderer.setAnimationLoop(null);
     network?.stop();
     for (const id of timers) clearTimeout(id);
@@ -1580,7 +1818,7 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     emit('ready', getState());
   });
 
-  return { on, off, destroy, getState };
+  return { on, off, destroy, getState, setName, switchScene, teleport };
 }
 
 function createMap(sceneDef, mapCanvas) {

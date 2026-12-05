@@ -95,6 +95,9 @@ const game = new Server({
     }
   },
 });
+// 传送开关只从本进程环境变量进入房间类；不要通过 createRoom / join options
+// 传递，客户端可以伪造房间 options。
+OfficeRoom.allowTeleport = allowTeleport;
 game.define('office', OfficeRoom);
 await game.listen(port, host);
 await matchMaker.createRoom('office', {});

@@ -7,6 +7,7 @@ import {
   isSceneId, sceneOrder, scenes, seatApproaches, seatsIn,
 } from './layout.js';
 import { sceneNavigations } from './navigation.js';
+import { cleanVisitorName, visitorNameLimit } from './visitor.js';
 
 // 每行 6 个出生候选，与办公室原有公式保持一致；前 24 个就是旧的办公室出生点。
 export const spawnColumns = 6;
@@ -29,6 +30,29 @@ export function sceneStateDefaults(sceneId = 'office') {
 export function canWalkInScene(sceneId, x, z) {
   const nav = sceneNavigations[sceneId];
   return Boolean(nav) && Number.isFinite(x) && Number.isFinite(z) && nav.canWalk(x, z);
+}
+
+// 宿主改名与 join 共用姓名清洗规则，但语义不同：join 会截断超长姓名，
+// set-name 是命令，必须明确拒绝空名 / 超长名，而不是悄悄截断或回落。
+export function nameChangeCheck(value) {
+  const name = cleanVisitorName(value);
+  if (!name || Array.from(name).length > visitorNameLimit) {
+    return { ok: false, reason: 'invalid-name' };
+  }
+  return { ok: true, name };
+}
+
+// 传送准入。allowTeleport 是安全边界：联机默认关闭，只有服务端以
+// ALLOW_TELEPORT=1 启动时 onCreate 才置为 true；客户端的 window 标志
+// 只用于提前给出同样明确的 not-authorized，不能替代服务端校验。
+// 场景必须先合法，再判断坐标可走，错误码与 SDK 文档保持一致。
+export function teleportCheck({ allowTeleport, sceneId, x, z }) {
+  if (!allowTeleport) return { ok: false, reason: 'not-authorized' };
+  if (!isSceneId(sceneId)) return { ok: false, reason: 'bad-scene' };
+  if (!Number.isFinite(x) || !Number.isFinite(z) || !canWalkInScene(sceneId, x, z)) {
+    return { ok: false, reason: 'not-walkable' };
+  }
+  return { ok: true, sceneId, x, z };
 }
 
 // 24 个起始候选：与旧版 onJoin 完全一致（scene.spawn = 办公室走廊入口），

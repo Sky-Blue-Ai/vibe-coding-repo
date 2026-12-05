@@ -8,7 +8,8 @@ import {
   createInteractRateLimiter, nextInteractState, validateInteract,
 } from '../src/interact.js';
 import {
-  canWalkInScene, resolveSpawnFor, sceneStateDefaults, sceneSwitchCheck, seatKey, seatRequest,
+  canWalkInScene, nameChangeCheck, resolveSpawnFor, sceneStateDefaults, sceneSwitchCheck,
+  seatKey, seatRequest, teleportCheck,
 } from '../src/roomRules.js';
 import { cleanVisitorName, visitorNameLimit } from '../src/visitor.js';
 
@@ -46,6 +47,11 @@ const OfficeState = schema({
 });
 
 export class OfficeRoom extends Room {
+  // 传送开关由 server/index.js 按 ALLOW_TELEPORT 环境变量设置。
+  // 有意不读取 onCreate 的 options：Colyseus 的 joinOrCreate 允许客户端
+  // 自带房间 options，若信任它，任何人伪造 { allowTeleport: true } 就能
+  // 自建房间绕过安全边界。
+  static allowTeleport = false;
   state = new OfficeState();
   autoDispose = false;
   // 24 人上限保持全局；出生位置按各自场景计算。
@@ -59,6 +65,10 @@ export class OfficeRoom extends Room {
   sceneAttemptAt = new Map();
 
   onCreate() {
+    // 传送是调试 / 演示能力，默认关闭。只有启动时 ALLOW_TELEPORT=1
+    // （server/index.js 设置静态字段）才允许联机传送；客户端注入的
+    // window.F11_ALLOW_TELEPORT 只是同一个开关的提示，无权决定服务端是否执行。
+    this.allowTeleport = Boolean(this.constructor.allowTeleport);
     this.state.configHash = configHash;
     this.state.buildVersion = buildVersion;
     // 物件初始值来自场景配置（灯 initial:true，投影幕 false 等）；
@@ -105,6 +115,69 @@ export class OfficeRoom extends Room {
     });
 
     this.onMessage('stand', client => this.releaseSeat(client.sessionId));
+
+    // 宿主改名：服务端复用访客姓名清洗（NFC / 去除控制字符 / 合并空白），
+    // 空名或超过 12 个字符明确拒绝，不截断、不回落默认名。
+    // 成功后写入 schema，服务端会把新名字作为 state patch 推给同房间所有人；
+    // name-changed 同时作为发起者的 ack（带 request）并广播给其他人。
+    this.onMessage('set-name', (client, message) => {
+      const player = this.state.players.get(client.sessionId);
+      if (!player) return;
+      const request = Number.isSafeInteger(message?.request) ? message.request : null;
+      const check = nameChangeCheck(message?.name);
+      if (!check.ok) {
+        client.send('name-changed', {
+          sessionId: client.sessionId, request, ok: false, reason: check.reason, name: player.name,
+        });
+        return;
+      }
+      player.assign({ name: check.name });
+      this.broadcast('name-changed', {
+        sessionId: client.sessionId, request, ok: true, reason: '', name: check.name,
+      });
+    });
+
+    // 联机传送：默认拒绝 not-authorized；ALLOW_TELEPORT=1 时仍由服务端
+    // 用共享导航校验场景白名单与坐标可走性，客户端无法绕过。
+    // 传送前释放座位，跨场景时落到目标场景并保持新位置（不套用出生点）。
+    this.onMessage('teleport', (client, message) => {
+      const player = this.state.players.get(client.sessionId);
+      if (!player) return;
+      const request = Number.isSafeInteger(message?.request) ? message.request : null;
+      const check = teleportCheck({
+        allowTeleport: this.allowTeleport,
+        sceneId: message?.sceneId,
+        x: message?.x,
+        z: message?.z,
+      });
+      if (!check.ok) {
+        client.send('teleport-result', {
+          sessionId: client.sessionId,
+          request,
+          ok: false,
+          reason: check.reason,
+          sceneId: player.sceneId,
+        });
+        return;
+      }
+      this.releaseSeat(client.sessionId);
+      const heading = check.sceneId === player.sceneId
+        ? player.heading
+        : scenes[check.sceneId].spawnYaw;
+      player.assign({
+        sceneId: check.sceneId, x: check.x, z: check.z, heading, seatId: '',
+      });
+      client.send('teleport-result', {
+        sessionId: client.sessionId,
+        request,
+        ok: true,
+        reason: '',
+        sceneId: check.sceneId,
+        x: check.x,
+        z: check.z,
+        heading,
+      });
+    });
 
     // 在线切换场景：校验白名单 / 冷却 / 目标出生点，释放旧座位后落到目标场景。
     // 成功广播 scene-changed（发起者用它做 ack，其他人据此增删 peer）；
