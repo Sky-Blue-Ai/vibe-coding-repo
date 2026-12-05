@@ -5,15 +5,16 @@
     "label": "示例空间",
     "defaultScene": "office",
     "theme": {
-      "brand": {
-        "name": "Vibe Coding",
-        "logoText": "VIBE"
-      },
-      "palette": {
-        "accent": "#c58a5a",
-        "background": "#eef3ed",
-        "surface": "#f7f4ec",
-        "text": "#24302f"
+      "brand": {"name": "Vibe Coding", "logoText": "VIBE", "logoImage": "office-sky.jpg", "fontFamily": "PingFang SC"},
+      "palette": {"accent": "#c58a5a", "background": "#eef3ed", "surface": "#f7f4ec", "text": "#24302f"},
+      "materials": {
+        "wood": "#c09163",
+        "wood_dark": "#8f6b45",
+        "metal": "#4c575a",
+        "fabric": "#7f9187",
+        "stone": "#c8c0b2",
+        "glass": "#cfe4e6",
+        "plant": "#5c7e50"
       }
     }
   },
@@ -21,177 +22,699 @@
     {
       "id": "office",
       "label": "办公室",
-      "spawn": [1, 1],
+      "floorLabel": "1F",
+      "mapTitle": "楼层小地图",
+      "spawn": [7.9, 3.4],
       "spawnYaw": -1.95,
       "build": "zones",
       "camera": {
-        "floor": [[-5, -4], [5, -4], [5, 4], [-5, 4]],
-        "overview": {
-          "target": [0, 0, 0],
-          "position": [0, 20, 14]
-        }
+        "floor": [[-10, -3.8], [-7.5, -6], [8.6, -6], [10.4, -4.2], [10.4, 4.9], [9.4, 5.9], [-10, 5.9]],
+        "overview": {"target": [0.2, 0, 0], "position": [0.2, 27, 18]},
+        "follow": {"yaw": -1.95, "pitch": -0.25, "eyeHeight": 1.65, "followDistance": 2.5}
+      },
+      "destinations": [
+        {"id": "meeting", "point": [-4.5, -0.3], "label": "悉尼歌剧院会议室"},
+        {"id": "desks", "point": [5.4, -0.65], "label": "开放工位"},
+        {"id": "entry", "point": [7.9, 3.4], "label": "走廊入口"},
+        {"id": "reception", "point": [7.2, 2.55], "label": "接待区"},
+        {"id": "pantry", "point": [-2.1, 4], "label": "茶水间"}
+      ],
+      "tour": {
+        "waypoints": [
+          {"id": "entry", "point": [7.9, 3.4], "label": "走廊入口", "yaw": -1.95, "dwell": 4},
+          {"id": "reception", "point": [7.2, 2.55], "label": "接待区", "yaw": -1.7, "dwell": 3},
+          {"id": "desks", "point": [5.4, -0.65], "label": "开放工位", "yaw": 0.15, "dwell": 4},
+          {"id": "meeting", "point": [-4.5, -0.3], "label": "会议室", "yaw": 1.2, "dwell": 4},
+          {"id": "pantry", "point": [-2.1, 4], "label": "茶水间", "yaw": -1.4, "dwell": 3}
+        ]
       },
       "zones": [
         {
-          "id": "main",
-          "label": "共享大厅",
+          "id": "office",
+          "label": "走廊",
+          "build": "office",
           "boundary": "exterior",
-          "floor": [[-5, -4], [5, -4], [5, 4], [-5, 4]],
+          "floor": [[-10, -3.8], [-7.5, -6], [8.6, -6], [10.4, -4.2], [10.4, 4.9], [9.4, 5.9], [-10, 5.9]],
           "walls": [
-            [[-5, -4], [5, -4]],
-            [[5, -4], [5, 4]],
-            [[5, 4], [-5, 4]],
-            [[-5, 4], [-5, -4]]
+            [[-9.1, -3.5], [-7.2, -5.2]],
+            [[-7.2, -5.2], [-2.1, -5.2]],
+            [[-2.1, -5.2], [-2.1, 1.2]],
+            [[-2.1, 1.2], [-3.6, 1.2]],
+            [[-5.4, 1.2], [-9.1, 1.2]],
+            [[-9.1, 1.2], [-9.1, -3.5]]
+          ],
+          "areas": [
+            {
+              "id": "meeting",
+              "polygon": [[-9.1, -3.5], [-7.2, -5.2], [-2.1, -5.2], [-2.1, 1.2], [-9.1, 1.2]],
+              "fill": "#a8ccbb",
+              "label": "悉尼歌剧院会议室"
+            },
+            {
+              "id": "work-area",
+              "polygon": [[-0.7, -5.2], [8.6, -5.2], [9.4, -4.4], [9.4, -0.4], [-0.7, -0.4]],
+              "fill": "#e0cfad",
+              "label": "开放工位"
+            },
+            {
+              "id": "entry",
+              "polygon": [[6, 1], [10.4, 1], [10.4, 4.9], [9.4, 5.9], [6, 5.9]],
+              "fill": null,
+              "label": "走廊入口"
+            }
           ],
           "obstacles": [
+            {"x": -5.35, "z": 4.75, "width": 2.6, "depth": 0.57},
+            {"x": -5.6, "z": -2.95, "width": 3.4, "depth": 1.2},
+            {"x": 1, "z": -4.3, "width": 1.72, "depth": 0.76},
+            {"x": 1, "z": -2.05, "width": 1.72, "depth": 0.76},
+            {"x": 3, "z": -4.3, "width": 1.72, "depth": 0.76},
+            {"x": 3, "z": -2.05, "width": 1.72, "depth": 0.76},
+            {"x": 5, "z": -4.3, "width": 1.72, "depth": 0.76},
+            {"x": 5, "z": -2.05, "width": 1.72, "depth": 0.76},
+            {"x": 7, "z": -4.3, "width": 1.72, "depth": 0.76},
+            {"x": 7, "z": -2.05, "width": 1.72, "depth": 0.76},
+            {"x": -6.65, "z": -3.89, "width": 0.55, "depth": 0.55},
+            {"x": -6.65, "z": -2.01, "width": 0.55, "depth": 0.55},
+            {"x": -5.6, "z": -3.89, "width": 0.55, "depth": 0.55},
+            {"x": -5.6, "z": -2.01, "width": 0.55, "depth": 0.55},
+            {"x": -4.55, "z": -3.89, "width": 0.55, "depth": 0.55},
+            {"x": -4.55, "z": -2.01, "width": 0.55, "depth": 0.55},
+            {"x": 1, "z": -5.05, "width": 0.55, "depth": 0.55},
+            {"x": 1, "z": -1.3, "width": 0.55, "depth": 0.55},
+            {"x": 3, "z": -5.05, "width": 0.55, "depth": 0.55},
+            {"x": 3, "z": -1.3, "width": 0.55, "depth": 0.55},
+            {"x": 5, "z": -5.05, "width": 0.55, "depth": 0.55},
+            {"x": 5, "z": -1.3, "width": 0.55, "depth": 0.55},
+            {"x": 7, "z": -5.05, "width": 0.55, "depth": 0.55},
+            {"x": 7, "z": -1.3, "width": 0.55, "depth": 0.55},
+            {"x": -8.4, "z": 0.6, "width": 0.64, "depth": 0.64},
+            {"x": -7.7, "z": 4.65, "width": 0.64, "depth": 0.64},
+            {"x": -0.35, "z": 3.45, "width": 0.64, "depth": 0.64},
+            {"x": 8.9, "z": -4.45, "width": 0.64, "depth": 0.64},
+            {"x": 9.15, "z": 2, "width": 0.64, "depth": 0.64},
+            {"id": "coffee", "x": 3.9, "z": 5.58, "width": 1.06, "depth": 0.44, "color": "#8a6a4c"},
+            {"id": "water", "x": -2.7, "z": 5.6, "width": 0.46, "depth": 0.44, "color": "#cfd6d1"},
+            {"id": "bookshelf", "x": -1.1, "z": 5.62, "width": 1.5, "depth": 0.34, "color": "#9a8064"},
+            {"id": "entry-console", "x": 8.9, "z": 5.62, "width": 1, "depth": 0.32, "color": "#9a8064"},
+            {"id": "side-table", "x": -6.95, "z": 4.75, "width": 0.62, "depth": 0.62, "color": "#b08b63"},
+            {"id": "floor-lamp", "x": -3.85, "z": 5.35, "width": 0.38, "depth": 0.38, "color": "#9eaaaa"},
+            {"id": "credenza", "x": -8.62, "z": -2.6, "width": 0.38, "depth": 1.5, "color": "#9a8064"},
+            {"id": "tall-plant-lounge", "x": -9.55, "z": 4.75, "width": 0.61, "depth": 0.61, "color": "#456f47"},
+            {"id": "tall-plant-entry", "x": 9.72, "z": 5.02, "width": 0.64, "depth": 0.64, "color": "#456f47"},
+            {"id": "tall-plant-south", "x": 8.55, "z": -5.4, "width": 0.68, "depth": 0.68, "color": "#456f47"},
+            {"id": "tall-plant-meeting", "x": -7.8, "z": -3.95, "width": 0.53, "depth": 0.53, "color": "#456f47"}
+          ],
+          "seats": [
+            {"id": "desk-0", "x": 1, "z": -5.05, "facing": 1, "label": "工位椅", "height": 0.55},
+            {"id": "desk-1", "x": 1, "z": -1.3, "facing": -1, "label": "工位椅", "height": 0.55},
+            {"id": "desk-2", "x": 3, "z": -5.05, "facing": 1, "label": "工位椅", "height": 0.55},
+            {"id": "desk-3", "x": 3, "z": -1.3, "facing": -1, "label": "工位椅", "height": 0.55},
+            {"id": "desk-4", "x": 5, "z": -5.05, "facing": 1, "label": "工位椅", "height": 0.55},
+            {"id": "desk-5", "x": 5, "z": -1.3, "facing": -1, "label": "工位椅", "height": 0.55},
+            {"id": "desk-6", "x": 7, "z": -5.05, "facing": 1, "label": "工位椅", "height": 0.55},
+            {"id": "desk-7", "x": 7, "z": -1.3, "facing": -1, "label": "工位椅", "height": 0.55},
+            {"x": -6.65, "z": -3.89, "facing": 1, "id": "meeting-0", "label": "会议室座位", "height": 0.55},
+            {"x": -6.65, "z": -2.01, "facing": -1, "id": "meeting-1", "label": "会议室座位", "height": 0.55},
+            {"x": -5.6, "z": -3.89, "facing": 1, "id": "meeting-2", "label": "会议室座位", "height": 0.55},
+            {"x": -5.6, "z": -2.01, "facing": -1, "id": "meeting-3", "label": "会议室座位", "height": 0.55},
+            {"x": -4.55, "z": -3.89, "facing": 1, "id": "meeting-4", "label": "会议室座位", "height": 0.55},
+            {"x": -4.55, "z": -2.01, "facing": -1, "id": "meeting-5", "label": "会议室座位", "height": 0.55},
+            {"id": "bench", "x": -5.35, "z": 4.75, "facing": -1, "label": "走廊长椅", "height": 0.53}
+          ],
+          "furniture": [
+            {"kind": "table", "x": -5.6, "z": -2.95, "width": 3.4, "depth": 1.2, "height": 0.75, "color": "#c09163"},
+            {"kind": "bench", "x": -5.35, "z": 4.75, "width": 2.6, "depth": 0.57, "height": 0.5, "color": "#b08b63"},
+            {"kind": "planter", "x": -8.4, "z": 0.6, "width": 0.64, "depth": 0.64, "height": 0.62, "color": "#456f47"},
+            {"kind": "planter", "x": -7.7, "z": 4.65, "width": 0.64, "depth": 0.64, "height": 0.62, "color": "#456f47"},
+            {"kind": "planter", "x": -0.35, "z": 3.45, "width": 0.64, "depth": 0.64, "height": 0.62, "color": "#456f47"},
+            {"kind": "planter", "x": 8.9, "z": -4.45, "width": 0.64, "depth": 0.64, "height": 0.62, "color": "#456f47"},
+            {"kind": "planter", "x": 9.15, "z": 2, "width": 0.64, "depth": 0.64, "height": 0.62, "color": "#456f47"},
+            {"kind": "poster", "x": -9.95, "z": 1.5, "width": 0.9, "depth": 0.06, "height": 1.3, "color": "#c7c2b3"}
+          ],
+          "labels": [],
+          "interactables": [
+            {"id": "coffee", "kind": "pulse", "label": "咖啡机", "center": [3.9, 5.58], "actions": ["start"], "radius": 2},
+            {"id": "water", "kind": "pulse", "label": "饮水机", "center": [-2.7, 5.6], "actions": ["start"], "radius": 2},
+            {"id": "lights", "kind": "state", "label": "灯开关", "center": [4.5, 5.79], "actions": ["toggle"], "radius": 2},
             {
-              "id": "front-desk",
-              "x": 3,
-              "z": 2,
-              "width": 1.2,
-              "depth": 0.6,
-              "height": 1.05,
-              "color": "#a87f5f"
+              "id": "screen",
+              "kind": "state",
+              "label": "投影幕",
+              "center": [-2.23, -2.95],
+              "actions": ["toggle"],
+              "radius": 2
             }
+          ],
+          "map": {"fill": "#e5e6d8", "stroke": "#9eb2a4"},
+          "mapFurniture": [
+            {"x": 1, "z": -4.3, "width": 1.18, "depth": 0.4, "color": "#9c785c"},
+            {"x": 1, "z": -2.05, "width": 1.18, "depth": 0.4, "color": "#9c785c"},
+            {"x": 3, "z": -4.3, "width": 1.18, "depth": 0.4, "color": "#9c785c"},
+            {"x": 3, "z": -2.05, "width": 1.18, "depth": 0.4, "color": "#9c785c"},
+            {"x": 5, "z": -4.3, "width": 1.18, "depth": 0.4, "color": "#9c785c"},
+            {"x": 5, "z": -2.05, "width": 1.18, "depth": 0.4, "color": "#9c785c"},
+            {"x": 7, "z": -4.3, "width": 1.18, "depth": 0.4, "color": "#9c785c"},
+            {"x": 7, "z": -2.05, "width": 1.18, "depth": 0.4, "color": "#9c785c"},
+            {"x": 3.9, "z": 5.58, "width": 1.06, "depth": 0.44, "color": "#8a6a4c"},
+            {"x": -2.7, "z": 5.6, "width": 0.46, "depth": 0.44, "color": "#cfd6d1"},
+            {"x": -1.1, "z": 5.62, "width": 1.5, "depth": 0.34, "color": "#9a8064"},
+            {"x": 8.9, "z": 5.62, "width": 1, "depth": 0.32, "color": "#9a8064"},
+            {"x": -6.95, "z": 4.75, "width": 0.62, "depth": 0.62, "color": "#b08b63"},
+            {"x": -3.85, "z": 5.35, "width": 0.38, "depth": 0.38, "color": "#9eaaaa"},
+            {"x": -8.62, "z": -2.6, "width": 0.38, "depth": 1.5, "color": "#9a8064"},
+            {"x": -9.55, "z": 4.75, "width": 0.61, "depth": 0.61, "color": "#456f47"},
+            {"x": 9.72, "z": 5.02, "width": 0.64, "depth": 0.64, "color": "#456f47"},
+            {"x": 8.55, "z": -5.4, "width": 0.68, "depth": 0.68, "color": "#456f47"},
+            {"x": -7.8, "z": -3.95, "width": 0.53, "depth": 0.53, "color": "#456f47"}
+          ]
+        },
+        {
+          "id": "reception",
+          "label": "接待 / 休闲等候区",
+          "build": "zones",
+          "boundary": "interior",
+          "floor": [[5.7, 0.1], [10.15, 0.1], [10.15, 2.95], [9.55, 3.1], [5.7, 3.1]],
+          "walls": [[[5.95, 0.1], [9.4, 0.1]], [[5.7, 0.55], [5.7, 2.6]]],
+          "areas": [
+            {"id": "reception-rug", "polygon": [[8.05, 2.1], [10.1, 2.1], [10.1, 3.02], [8.05, 3.02]], "fill": "#d9c5a6"}
+          ],
+          "obstacles": [
+            {"x": 6.9, "z": 1.75, "width": 2.2, "depth": 0.55},
+            {"x": 6.9, "z": 1.2, "width": 0.55, "depth": 0.55},
+            {"x": 8.4, "z": 2.7, "width": 0.7, "depth": 0.6},
+            {"x": 9.8, "z": 2.7, "width": 0.7, "depth": 0.6}
           ],
           "seats": [
             {
-              "id": "desk-chair-0",
-              "x": 0,
-              "z": 1,
+              "id": "reception-desk",
+              "x": 6.9,
+              "z": 1.2,
               "facing": 1,
-              "label": "工位椅",
+              "label": "接待台座椅",
               "height": 0.55,
               "style": "deskChair"
             },
             {
-              "id": "window-stool-0",
-              "x": -4,
-              "z": -2,
-              "facing": -1,
-              "axis": "x",
-              "label": "高脚凳",
-              "height": 0.75,
-              "style": "stool"
+              "id": "reception-lounge-0",
+              "x": 8.4,
+              "z": 2.7,
+              "facing": 1,
+              "label": "休闲沙发椅",
+              "height": 0.55,
+              "style": "armchair"
+            },
+            {
+              "id": "reception-lounge-1",
+              "x": 9.8,
+              "z": 2.7,
+              "facing": 1,
+              "label": "休闲沙发椅",
+              "height": 0.55,
+              "style": "armchair"
             }
+          ],
+          "furniture": [{"kind": "counter", "x": 6.9, "z": 1.75, "width": 2.2, "depth": 0.55, "height": 1}],
+          "labels": [{"text": "接待 / 休闲等候区", "x": 6.9, "z": 2.55, "width": 2.4, "color": "#f3e7d2"}],
+          "interactables": [],
+          "map": {"fill": "#efe3cf", "stroke": "#c9b28d"},
+          "mapFurniture": [
+            {"x": 6.9, "z": 1.75, "width": 2.2, "depth": 0.55, "color": "#a87f5f"},
+            {"x": 6.9, "z": 1.2, "width": 0.55, "depth": 0.55, "color": "#8d6a4f"},
+            {"x": 8.4, "z": 2.7, "width": 0.7, "depth": 0.6, "color": "#8d6a4f"},
+            {"x": 9.8, "z": 2.7, "width": 0.7, "depth": 0.6, "color": "#8d6a4f"}
+          ],
+          "destination": {"point": [7.2, 2.55], "label": "接待区"}
+        },
+        {
+          "id": "pantry",
+          "label": "茶水间",
+          "build": "zones",
+          "boundary": "interior",
+          "floor": [[-3.4, 2.7], [-0.9, 2.7], [-0.9, 5.45], [-3.4, 5.45]],
+          "walls": [[[-3.4, 2.7], [-3.4, 5.15]], [[-3.4, 2.7], [-1.2, 2.7]]],
+          "areas": [],
+          "obstacles": [
+            {"x": -2.15, "z": 5.1, "width": 2.3, "depth": 0.5},
+            {"x": -3, "z": 3.15, "width": 0.7, "depth": 0.7},
+            {"x": -2.7, "z": 4.5, "width": 0.55, "depth": 0.55},
+            {"x": -1.6, "z": 4.5, "width": 0.55, "depth": 0.55}
+          ],
+          "seats": [
+            {"id": "pantry-stool-0", "x": -2.7, "z": 4.5, "facing": 1, "label": "高脚凳", "height": 0.75, "style": "stool"},
+            {"id": "pantry-stool-1", "x": -1.6, "z": 4.5, "facing": 1, "label": "高脚凳", "height": 0.75, "style": "stool"}
           ],
           "furniture": [
+            {"kind": "counter", "x": -2.15, "z": 5.1, "width": 2.3, "depth": 0.5, "height": 1.04},
+            {"kind": "fridge", "x": -3, "z": 3.15, "width": 0.7, "depth": 0.7, "height": 1.78}
+          ],
+          "labels": [{"text": "茶水间", "x": -1.8, "z": 3.75, "width": 1.6, "color": "#eef2e8"}],
+          "interactables": [],
+          "map": {"fill": "#dce6da", "stroke": "#9db8a4"},
+          "mapFurniture": [
+            {"x": -2.15, "z": 5.1, "width": 2.3, "depth": 0.5, "color": "#8f7a5f"},
+            {"x": -3, "z": 3.15, "width": 0.7, "depth": 0.7, "color": "#8a9692"},
+            {"x": -2.7, "z": 4.5, "width": 0.55, "depth": 0.55, "color": "#6f8580"},
+            {"x": -1.6, "z": 4.5, "width": 0.55, "depth": 0.55, "color": "#6f8580"}
+          ],
+          "destination": {"point": [-2.1, 4], "label": "茶水间"}
+        }
+      ]
+    },
+    {
+      "id": "office-2f",
+      "label": "办公室 2F",
+      "floorLabel": "2F",
+      "mapTitle": "2F 小地图",
+      "spawn": [4.8, 3.2],
+      "spawnYaw": 3.1416,
+      "build": "floor2",
+      "camera": {
+        "floor": [[-9, -5.2], [-8.2, -6], [8.2, -6], [9, -5.2], [9, 5.2], [8.2, 6], [-8.2, 6], [-9, 5.2]],
+        "overview": {"target": [0, 0, 0], "position": [0, 26, 17]},
+        "follow": {"yaw": 3.1416, "pitch": -0.25, "eyeHeight": 1.65, "followDistance": 2.5}
+      },
+      "destinations": [
+        {"id": "entry", "point": [4.8, 3.2], "label": "2F 电梯厅"},
+        {"id": "meeting", "point": [-5.8, -1.2], "label": "2F 会议室"},
+        {"id": "lounge", "point": [3.9, -1.1], "label": "2F 休息区"},
+        {"id": "kitchen", "point": [-6, 3.6], "label": "2F 茶水间"},
+        {"id": "concourse", "point": [0, 2.6], "label": "2F 共享大厅"}
+      ],
+      "tour": {
+        "waypoints": [
+          {"id": "entry", "point": [4.8, 3.2], "label": "2F 电梯厅", "yaw": 3.1416, "dwell": 4},
+          {"id": "concourse", "point": [0, 2.6], "label": "2F 共享大厅", "yaw": 0, "dwell": 3},
+          {"id": "meeting", "point": [-5.8, -1.2], "label": "2F 会议室", "yaw": 1.2, "dwell": 4},
+          {"id": "lounge", "point": [3.9, -1.1], "label": "2F 休息区", "yaw": -0.3, "dwell": 4},
+          {"id": "kitchen", "point": [-6, 3.6], "label": "2F 茶水间", "yaw": -1.4, "dwell": 3}
+        ]
+      },
+      "zones": [
+        {
+          "id": "office-2f-main",
+          "label": "2F 共享大厅",
+          "build": "floor2",
+          "boundary": "exterior",
+          "floor": [[-9, -5.2], [-8.2, -6], [8.2, -6], [9, -5.2], [9, 5.2], [8.2, 6], [-8.2, 6], [-9, 5.2]],
+          "walls": [],
+          "areas": [
             {
-              "id": "front-counter",
-              "kind": "counter",
-              "x": 3,
-              "z": 2,
-              "width": 1.2,
-              "depth": 0.6,
-              "height": 1.05,
-              "color": "#c8a887"
+              "id": "2f-entry",
+              "polygon": [[3.2, 0.4], [7.8, 0.4], [7.8, 5.2], [3.2, 5.2]],
+              "fill": null,
+              "label": "2F 电梯厅"
+            },
+            {
+              "id": "2f-concourse",
+              "polygon": [[-0.2, 0.4], [3.2, 0.4], [3.2, 5.2], [-0.2, 5.2]],
+              "fill": null,
+              "label": "2F 共享大厅"
             }
           ],
-          "labels": [
-            { "text": "共享大厅", "x": 0, "z": 3, "width": 2.4, "color": "#f3e7d2" }
+          "obstacles": [
+            {"x": 6.2, "z": 5.55, "width": 1.7, "depth": 0.55},
+            {"x": 0, "z": -5.2, "width": 2.6, "depth": 0.55},
+            {"x": 7.9, "z": 2.2, "width": 0.7, "depth": 0.7},
+            {"x": 7.9, "z": -4.6, "width": 0.7, "depth": 0.7},
+            {"x": -1.2, "z": 4.9, "width": 0.7, "depth": 0.7}
           ],
+          "seats": [{"id": "2f-bench", "x": 0, "z": -5.2, "facing": -1, "label": "观景长椅", "height": 0.5, "style": "bench"}],
+          "furniture": [
+            {"kind": "bench", "x": 0, "z": -5.2, "width": 2.6, "depth": 0.55, "height": 0.5, "color": "#a8794f"},
+            {"kind": "planter", "x": 7.9, "z": 2.2, "width": 0.7, "depth": 0.7, "height": 0.7, "color": "#456f47"},
+            {"kind": "planter", "x": 7.9, "z": -4.6, "width": 0.7, "depth": 0.7, "height": 0.7, "color": "#456f47"},
+            {"kind": "planter", "x": -1.2, "z": 4.9, "width": 0.7, "depth": 0.7, "height": 0.7, "color": "#456f47"}
+          ],
+          "labels": [],
           "interactables": [
-            {
-              "id": "coffee",
-              "kind": "pulse",
-              "label": "咖啡机",
-              "center": [4, 3],
-              "actions": ["start"],
-              "radius": 2
-            },
             {
               "id": "lights",
               "kind": "state",
-              "label": "灯开关",
-              "center": [-4.5, 3.5],
-              "actions": ["toggle"]
+              "label": "2F 灯开关",
+              "center": [-2.66, -1.4],
+              "actions": ["toggle"],
+              "radius": 2
             }
           ],
-          "map": { "fill": "#e5e6d8", "stroke": "#9eb2a4" },
-          "destination": { "point": [0, 0], "label": "大厅入口" }
+          "map": {"fill": "#e9e3d5", "stroke": "#b3a68f"},
+          "mapFurniture": [
+            {"x": 6.2, "z": 5.55, "width": 1.7, "depth": 0.55, "color": "#5f6b6d"},
+            {"x": 0, "z": -5.2, "width": 2.6, "depth": 0.55, "color": "#a8794f"},
+            {"x": 7.9, "z": 2.2, "width": 0.7, "depth": 0.7, "color": "#456f47"},
+            {"x": 7.9, "z": -4.6, "width": 0.7, "depth": 0.7, "color": "#456f47"},
+            {"x": -1.2, "z": 4.9, "width": 0.7, "depth": 0.7, "color": "#456f47"}
+          ]
         },
         {
-          "id": "meeting",
-          "label": "会议室",
+          "id": "office-2f-meeting",
+          "label": "2F 会议室",
+          "build": "floor2",
           "boundary": "interior",
-          "floor": [[-4, -3], [-1.5, -3], [-1.5, 1], [-4, 1]],
-          "walls": [
-            [[-4, -3], [-1.5, -3]],
-            [[-1.5, -3], [-1.5, -0.5]],
-            [[-1.5, 0.2], [-1.5, 1]]
-          ],
+          "floor": [[-8.7, -0.2], [-2.8, -0.2], [-2.8, -5.5], [-8.7, -5.5]],
+          "walls": [[[-8.7, -0.2], [-2.8, -0.2]], [[-2.8, -0.2], [-2.8, -2.6]], [[-2.8, -3.8], [-2.8, -5.5]]],
+          "areas": [],
           "obstacles": [
-            { "x": -2.75, "z": -1, "width": 1.8, "depth": 0.8 }
+            {"x": -5.8, "z": -2.8, "width": 3.2, "depth": 1.1},
+            {"x": -8.4, "z": -2.8, "width": 0.35, "depth": 1.6},
+            {"x": -7, "z": -3.75, "width": 0.55, "depth": 0.55},
+            {"x": -7, "z": -1.85, "width": 0.55, "depth": 0.55},
+            {"x": -5.8, "z": -3.75, "width": 0.55, "depth": 0.55},
+            {"x": -5.8, "z": -1.85, "width": 0.55, "depth": 0.55},
+            {"x": -4.6, "z": -3.75, "width": 0.55, "depth": 0.55},
+            {"x": -4.6, "z": -1.85, "width": 0.55, "depth": 0.55}
           ],
           "seats": [
             {
-              "id": "meeting-0",
-              "x": -2.75,
-              "z": -2.2,
+              "id": "2f-meeting-n-0",
+              "x": -7,
+              "z": -3.75,
               "facing": 1,
-              "label": "会议椅",
+              "label": "会议室座椅",
+              "height": 0.55,
+              "style": "deskChair"
+            },
+            {
+              "id": "2f-meeting-s-0",
+              "x": -7,
+              "z": -1.85,
+              "facing": -1,
+              "label": "会议室座椅",
+              "height": 0.55,
+              "style": "deskChair"
+            },
+            {
+              "id": "2f-meeting-n-1",
+              "x": -5.8,
+              "z": -3.75,
+              "facing": 1,
+              "label": "会议室座椅",
+              "height": 0.55,
+              "style": "deskChair"
+            },
+            {
+              "id": "2f-meeting-s-1",
+              "x": -5.8,
+              "z": -1.85,
+              "facing": -1,
+              "label": "会议室座椅",
+              "height": 0.55,
+              "style": "deskChair"
+            },
+            {
+              "id": "2f-meeting-n-2",
+              "x": -4.6,
+              "z": -3.75,
+              "facing": 1,
+              "label": "会议室座椅",
+              "height": 0.55,
+              "style": "deskChair"
+            },
+            {
+              "id": "2f-meeting-s-2",
+              "x": -4.6,
+              "z": -1.85,
+              "facing": -1,
+              "label": "会议室座椅",
               "height": 0.55,
               "style": "deskChair"
             }
           ],
           "furniture": [
-            { "kind": "fridge", "x": -3.7, "z": 0.4, "width": 0.6, "depth": 0.6, "height": 1.8 }
+            {"kind": "table", "x": -5.8, "z": -2.8, "width": 3.2, "depth": 1.1, "height": 0.75, "color": "#b5885c"},
+            {"kind": "shelf", "x": -8.4, "z": -2.8, "width": 0.35, "depth": 1.6, "height": 1.1, "color": "#8e7a5f"}
           ],
-          "labels": [
-            { "text": "会议室", "x": -2.75, "z": 0.5, "width": 1.6, "color": "#eef2e8" }
-          ],
+          "labels": [],
           "interactables": [],
-          "map": { "fill": "#efe4cd", "stroke": "#cdb994" },
-          "destination": { "point": [-2.75, -1], "label": "会议室" }
+          "map": {"fill": "#efe4cd", "stroke": "#cdb994"},
+          "mapFurniture": [
+            {"x": -5.8, "z": -2.8, "width": 3.2, "depth": 1.1, "color": "#b5885c"},
+            {"x": -8.4, "z": -2.8, "width": 0.35, "depth": 1.6, "color": "#8e7a5f"},
+            {"x": -7, "z": -3.75, "width": 0.55, "depth": 0.55, "color": "#8d9c98"},
+            {"x": -7, "z": -1.85, "width": 0.55, "depth": 0.55, "color": "#8d9c98"},
+            {"x": -5.8, "z": -3.75, "width": 0.55, "depth": 0.55, "color": "#8d9c98"},
+            {"x": -5.8, "z": -1.85, "width": 0.55, "depth": 0.55, "color": "#8d9c98"},
+            {"x": -4.6, "z": -3.75, "width": 0.55, "depth": 0.55, "color": "#8d9c98"},
+            {"x": -4.6, "z": -1.85, "width": 0.55, "depth": 0.55, "color": "#8d9c98"}
+          ]
+        },
+        {
+          "id": "office-2f-lounge",
+          "label": "2F 休息区",
+          "build": "floor2",
+          "boundary": "interior",
+          "floor": [[0.2, -0.2], [7.6, -0.2], [7.6, -5.5], [0.2, -5.5]],
+          "walls": [],
+          "areas": [],
+          "obstacles": [
+            {"x": 3.9, "z": -2.4, "width": 1.5, "depth": 0.8},
+            {"x": 2.9, "z": -3.5, "width": 0.7, "depth": 0.6},
+            {"x": 4.9, "z": -3.5, "width": 0.7, "depth": 0.6},
+            {"x": 2.9, "z": -1.3, "width": 0.7, "depth": 0.6},
+            {"x": 4.9, "z": -1.3, "width": 0.7, "depth": 0.6}
+          ],
+          "seats": [
+            {
+              "id": "2f-lounge-n-0",
+              "x": 2.9,
+              "z": -3.5,
+              "facing": 1,
+              "label": "休息区沙发椅",
+              "height": 0.55,
+              "style": "armchair"
+            },
+            {
+              "id": "2f-lounge-n-1",
+              "x": 4.9,
+              "z": -3.5,
+              "facing": 1,
+              "label": "休息区沙发椅",
+              "height": 0.55,
+              "style": "armchair"
+            },
+            {
+              "id": "2f-lounge-s-0",
+              "x": 2.9,
+              "z": -1.3,
+              "facing": -1,
+              "label": "休息区沙发椅",
+              "height": 0.55,
+              "style": "armchair"
+            },
+            {
+              "id": "2f-lounge-s-1",
+              "x": 4.9,
+              "z": -1.3,
+              "facing": -1,
+              "label": "休息区沙发椅",
+              "height": 0.55,
+              "style": "armchair"
+            }
+          ],
+          "furniture": [{"kind": "table", "x": 3.9, "z": -2.4, "width": 1.5, "depth": 0.8, "height": 0.42, "color": "#8e7a5f"}],
+          "labels": [],
+          "interactables": [],
+          "map": {"fill": "#e8dfcb", "stroke": "#c9b795"},
+          "mapFurniture": [
+            {"x": 3.9, "z": -2.4, "width": 1.5, "depth": 0.8, "color": "#8e7a5f"},
+            {"x": 2.9, "z": -3.5, "width": 0.7, "depth": 0.6, "color": "#8f7f6c"},
+            {"x": 4.9, "z": -3.5, "width": 0.7, "depth": 0.6, "color": "#8f7f6c"},
+            {"x": 2.9, "z": -1.3, "width": 0.7, "depth": 0.6, "color": "#8f7f6c"},
+            {"x": 4.9, "z": -1.3, "width": 0.7, "depth": 0.6, "color": "#8f7f6c"}
+          ]
+        },
+        {
+          "id": "office-2f-kitchen",
+          "label": "2F 茶水间",
+          "build": "floor2",
+          "boundary": "interior",
+          "floor": [[-8.7, 0.4], [-2.8, 0.4], [-2.8, 5.4], [-8.7, 5.4]],
+          "walls": [],
+          "areas": [],
+          "obstacles": [
+            {"x": -6, "z": 5.15, "width": 3, "depth": 0.55},
+            {"x": -8.2, "z": 4.9, "width": 0.7, "depth": 0.7},
+            {"x": -7, "z": 4.3, "width": 0.55, "depth": 0.55},
+            {"x": -6, "z": 4.3, "width": 0.55, "depth": 0.55},
+            {"x": -5, "z": 4.3, "width": 0.55, "depth": 0.55}
+          ],
+          "seats": [
+            {"id": "2f-kitchen-0", "x": -7, "z": 4.3, "facing": 1, "label": "吧台高脚凳", "height": 0.75, "style": "stool"},
+            {"id": "2f-kitchen-1", "x": -6, "z": 4.3, "facing": 1, "label": "吧台高脚凳", "height": 0.75, "style": "stool"},
+            {"id": "2f-kitchen-2", "x": -5, "z": 4.3, "facing": 1, "label": "吧台高脚凳", "height": 0.75, "style": "stool"}
+          ],
+          "furniture": [
+            {"kind": "counter", "x": -6, "z": 5.15, "width": 3, "depth": 0.55, "height": 1.04, "color": "#9a8064"},
+            {"kind": "fridge", "x": -8.2, "z": 4.9, "width": 0.7, "depth": 0.7, "height": 1.78, "color": "#8a9692"}
+          ],
+          "labels": [],
+          "interactables": [],
+          "map": {"fill": "#dfe7dd", "stroke": "#aebfab"},
+          "mapFurniture": [
+            {"x": -6, "z": 5.15, "width": 3, "depth": 0.55, "color": "#9a8064"},
+            {"x": -8.2, "z": 4.9, "width": 0.7, "depth": 0.7, "color": "#8a9692"},
+            {"x": -7, "z": 4.3, "width": 0.55, "depth": 0.55, "color": "#6f8580"},
+            {"x": -6, "z": 4.3, "width": 0.55, "depth": 0.55, "color": "#6f8580"},
+            {"x": -5, "z": 4.3, "width": 0.55, "depth": 0.55, "color": "#6f8580"}
+          ]
         }
       ]
     },
     {
       "id": "rooftop",
       "label": "天台",
-      "spawn": [0, 2],
-      "spawnYaw": 3.14159,
+      "floorLabel": "天台",
+      "mapTitle": "天台小地图",
+      "spawn": [2.8, 2.7],
+      "spawnYaw": 3.1416,
       "build": "roof",
       "camera": {
-        "floor": [[-4, -4], [4, -4], [4, 4], [-4, 4]],
-        "overview": {
-          "target": [0, 0, 0],
-          "position": [0, 16, 10]
-        }
+        "floor": [[-8, -5.5], [8, -5.5], [8, 5.5], [-8, 5.5]],
+        "overview": {"target": [0, 0, 0], "position": [0, 26, 17]},
+        "follow": {"yaw": 3.1416, "pitch": -0.25, "eyeHeight": 1.65, "followDistance": 2.5}
+      },
+      "destinations": [
+        {"id": "entry", "point": [2.8, 2.7], "label": "天台入口"},
+        {"id": "tables", "point": [0, 0.2], "label": "露台餐桌"},
+        {"id": "view", "point": [0, -3.1], "label": "城市观景台"}
+      ],
+      "tour": {
+        "waypoints": [
+          {"id": "entry", "point": [2.8, 2.7], "label": "天台入口", "yaw": 3.1416, "dwell": 4},
+          {"id": "tables", "point": [0, 0.2], "label": "露台餐桌", "yaw": 0, "dwell": 4},
+          {"id": "view", "point": [0, -3.1], "label": "城市观景台", "yaw": 0, "dwell": 5}
+        ]
       },
       "zones": [
         {
           "id": "rooftop",
           "label": "天台 / 露台",
+          "build": "roof",
           "boundary": "exterior",
-          "floor": [[-4, -4], [4, -4], [4, 4], [-4, 4]],
-          "walls": [
-            [[-4, -4], [4, -4]],
-            [[4, -4], [4, 4]],
-            [[4, 4], [-4, 4]],
-            [[-4, 4], [-4, -4]]
-          ],
-          "obstacles": [
-            { "id": "planter", "x": 2, "z": 2, "width": 0.9, "depth": 0.9, "height": 0.6 }
-          ],
-          "seats": [
+          "floor": [[-8, -5.5], [8, -5.5], [8, 5.5], [-8, 5.5]],
+          "walls": [[[-8, -5.5], [8, -5.5]], [[8, -5.5], [8, 5.5]], [[8, 5.5], [-8, 5.5]], [[-8, 5.5], [-8, -5.5]]],
+          "areas": [
+            {"id": "roof-deck", "polygon": [[-7.2, -4.9], [7.2, -4.9], [7.2, 3.2], [-7.2, 3.2]], "fill": "#b9a07c"},
             {
-              "id": "roof-bench",
-              "x": 0,
-              "z": -2,
-              "facing": 1,
-              "label": "天台长椅",
-              "height": 0.5,
-              "style": "bench"
+              "id": "roof-view",
+              "polygon": [[-7.5, -4.9], [7.5, -4.9], [7.5, -1.7], [-7.5, -1.7]],
+              "fill": null,
+              "label": "城市观景台"
+            },
+            {
+              "id": "roof-tables",
+              "polygon": [[-7.5, -1.7], [7.5, -1.7], [7.5, 2.6], [-7.5, 2.6]],
+              "fill": null,
+              "label": "露台餐桌"
+            },
+            {
+              "id": "roof-entry",
+              "polygon": [[-7.5, 2.6], [7.5, 2.6], [7.5, 4.9], [-7.5, 4.9]],
+              "fill": null,
+              "label": "天台入口"
             }
           ],
-          "furniture": [],
-          "labels": [
-            { "text": "天台", "x": 0, "z": 3, "width": 1.8, "color": "#eef2e8" }
+          "obstacles": [
+            {"x": 0, "z": 4.95, "width": 3, "depth": 1},
+            {"x": -3.55, "z": 0.2, "width": 1.6, "depth": 0.9},
+            {"x": 3.55, "z": 0.2, "width": 1.6, "depth": 0.9},
+            {"x": -3.55, "z": -1, "width": 0.55, "depth": 0.55},
+            {"x": -3.55, "z": 1.4, "width": 0.55, "depth": 0.55},
+            {"x": -4.9, "z": 0.2, "width": 0.55, "depth": 0.55},
+            {"x": -2.2, "z": 0.2, "width": 0.55, "depth": 0.55},
+            {"x": 3.55, "z": -1, "width": 0.55, "depth": 0.55},
+            {"x": 3.55, "z": 1.4, "width": 0.55, "depth": 0.55},
+            {"x": 2.2, "z": 0.2, "width": 0.55, "depth": 0.55},
+            {"x": 4.9, "z": 0.2, "width": 0.55, "depth": 0.55},
+            {"x": 0, "z": -4.15, "width": 2.6, "depth": 0.6},
+            {"x": -6.9, "z": -4.5, "width": 0.9, "depth": 0.9},
+            {"x": 6.9, "z": -4.5, "width": 0.9, "depth": 0.9},
+            {"x": -6.9, "z": 4.5, "width": 0.9, "depth": 0.9},
+            {"x": 6.9, "z": 4.5, "width": 0.9, "depth": 0.9},
+            {"x": -7.05, "z": 3.55, "width": 0.12, "depth": 0.12},
+            {"x": 7.05, "z": 3.55, "width": 0.12, "depth": 0.12}
           ],
+          "seats": [
+            {"id": "roof-n-0", "x": -3.55, "z": -1, "facing": 1, "label": "露台餐椅", "height": 0.48, "style": "patio"},
+            {"id": "roof-s-0", "x": -3.55, "z": 1.4, "facing": -1, "label": "露台餐椅", "height": 0.48, "style": "patio"},
+            {
+              "id": "roof-w-0",
+              "x": -4.9,
+              "z": 0.2,
+              "facing": 1,
+              "axis": "x",
+              "label": "露台餐椅",
+              "height": 0.48,
+              "style": "patio"
+            },
+            {
+              "id": "roof-e-0",
+              "x": -2.2,
+              "z": 0.2,
+              "facing": -1,
+              "axis": "x",
+              "label": "露台餐椅",
+              "height": 0.48,
+              "style": "patio"
+            },
+            {"id": "roof-n-1", "x": 3.55, "z": -1, "facing": 1, "label": "露台餐椅", "height": 0.48, "style": "patio"},
+            {"id": "roof-s-1", "x": 3.55, "z": 1.4, "facing": -1, "label": "露台餐椅", "height": 0.48, "style": "patio"},
+            {
+              "id": "roof-w-1",
+              "x": 2.2,
+              "z": 0.2,
+              "facing": 1,
+              "axis": "x",
+              "label": "露台餐椅",
+              "height": 0.48,
+              "style": "patio"
+            },
+            {
+              "id": "roof-e-1",
+              "x": 4.9,
+              "z": 0.2,
+              "facing": -1,
+              "axis": "x",
+              "label": "露台餐椅",
+              "height": 0.48,
+              "style": "patio"
+            },
+            {"id": "roof-bench", "x": 0, "z": -4.15, "facing": 1, "label": "天台长椅", "height": 0.5, "style": "bench"}
+          ],
+          "furniture": [
+            {"kind": "table", "x": -3.55, "z": 0.2, "width": 1.6, "depth": 0.9, "height": 0.74, "color": "#a8794f"},
+            {"kind": "table", "x": 3.55, "z": 0.2, "width": 1.6, "depth": 0.9, "height": 0.74, "color": "#a8794f"},
+            {"kind": "umbrella", "x": -3.55, "z": 0.2, "width": 2.4, "depth": 2.4, "height": 2.9, "color": "#e7d7b8"},
+            {"kind": "umbrella", "x": 3.55, "z": 0.2, "width": 2.4, "depth": 2.4, "height": 2.9, "color": "#e7d7b8"},
+            {"kind": "bench", "x": 0, "z": -4.15, "width": 2.6, "depth": 0.6, "height": 0.5, "color": "#8a6a4c"},
+            {"kind": "planter", "x": -6.9, "z": -4.5, "width": 0.9, "depth": 0.9, "height": 0.56, "color": "#456f47"},
+            {"kind": "planter", "x": 6.9, "z": -4.5, "width": 0.9, "depth": 0.9, "height": 0.56, "color": "#456f47"},
+            {"kind": "planter", "x": -6.9, "z": 4.5, "width": 0.9, "depth": 0.9, "height": 0.56, "color": "#456f47"},
+            {"kind": "planter", "x": 6.9, "z": 4.5, "width": 0.9, "depth": 0.9, "height": 0.56, "color": "#456f47"}
+          ],
+          "labels": [],
           "interactables": [],
-          "map": { "fill": "#ded0b6", "stroke": "#b29a76" },
-          "destination": { "point": [0, 0], "label": "天台入口" }
+          "map": {"fill": "#ded0b6", "stroke": "#b29a76"},
+          "mapFurniture": [
+            {"x": 0, "z": 4.95, "width": 3, "depth": 1, "color": "#8c7a63"},
+            {"x": -3.55, "z": 0.2, "width": 1.6, "depth": 0.9, "color": "#a8794f"},
+            {"x": 3.55, "z": 0.2, "width": 1.6, "depth": 0.9, "color": "#a8794f"},
+            {"x": -3.55, "z": -1, "width": 0.55, "depth": 0.55, "color": "#7b8b7d"},
+            {"x": -3.55, "z": 1.4, "width": 0.55, "depth": 0.55, "color": "#7b8b7d"},
+            {"x": -4.9, "z": 0.2, "width": 0.55, "depth": 0.55, "color": "#7b8b7d"},
+            {"x": -2.2, "z": 0.2, "width": 0.55, "depth": 0.55, "color": "#7b8b7d"},
+            {"x": 3.55, "z": -1, "width": 0.55, "depth": 0.55, "color": "#7b8b7d"},
+            {"x": 3.55, "z": 1.4, "width": 0.55, "depth": 0.55, "color": "#7b8b7d"},
+            {"x": 2.2, "z": 0.2, "width": 0.55, "depth": 0.55, "color": "#7b8b7d"},
+            {"x": 4.9, "z": 0.2, "width": 0.55, "depth": 0.55, "color": "#7b8b7d"},
+            {"x": 0, "z": -4.15, "width": 2.6, "depth": 0.6, "color": "#8a6a4c"},
+            {"x": -6.9, "z": -4.5, "width": 0.9, "depth": 0.9, "color": "#456f47"},
+            {"x": 6.9, "z": -4.5, "width": 0.9, "depth": 0.9, "color": "#456f47"},
+            {"x": -6.9, "z": 4.5, "width": 0.9, "depth": 0.9, "color": "#456f47"},
+            {"x": 6.9, "z": 4.5, "width": 0.9, "depth": 0.9, "color": "#456f47"},
+            {"x": -7.05, "z": 3.55, "width": 0.12, "depth": 0.12, "color": "#6d7a7b"},
+            {"x": 7.05, "z": 3.55, "width": 0.12, "depth": 0.12, "color": "#6d7a7b"}
+          ]
         }
       ]
     }

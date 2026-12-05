@@ -20,10 +20,17 @@ const BUILDS = ['office', 'zones', 'roof', 'floor2'];
 const BOUNDARIES = ['exterior', 'interior'];
 const SEAT_AXES = ['x', 'z'];
 const SEAT_STYLES = ['deskChair', 'armchair', 'bench', 'stool', 'patio'];
-const FURNITURE_KINDS = ['counter', 'fridge'];
+// S1b 要外置的现有场景不只有柜台和冰箱：桌子、椅子、阳伞、花盆、长椅、
+// 卡座、海报、地毯、自助机等都以程序化 props 的形式存在。v1 先给出白名单，
+// 避免 S1b 外置时被迫把这些物件塞进 obstacle 或临时升 v2。
+const FURNITURE_KINDS = [
+  'counter', 'fridge', 'table', 'desk', 'chair', 'sofa', 'bench', 'stool',
+  'planter', 'umbrella', 'booth', 'poster', 'rug', 'kiosk', 'lamp', 'screen', 'shelf',
+];
 const INTERACT_KINDS = ['pulse', 'state'];
 const INTERACT_ACTIONS = ['start', 'toggle'];
 const AREA_EPSILON = 1e-9;
+const VERTEX_EPSILON = 1e-9;
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -138,6 +145,13 @@ function optionalColorField(object, key, path, errors) {
   return colorField(object, key, path, errors);
 }
 
+// 装饰地面的 fill 允许显式 null（表示只作为定位区域、不绘制色块）。
+function optionalNullableColorField(object, key, path, errors) {
+  if (!Object.hasOwn(object, key)) return null;
+  if (object[key] === null) return null;
+  return colorField(object, key, path, errors);
+}
+
 function objectField(object, key, path, errors) {
   const fieldPath = joinPath(path, key);
   if (!Object.hasOwn(object, key)) {
@@ -214,6 +228,10 @@ function polygonArea(polygon) {
   return Math.abs(area) / 2;
 }
 
+function samePoint(a, b) {
+  return (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 <= VERTEX_EPSILON;
+}
+
 function validatePolygon(value, path, errors) {
   if (!Array.isArray(value)) {
     error(errors, path, 'expected an array of at least 3 [x, z] points');
@@ -227,6 +245,23 @@ function validatePolygon(value, path, errors) {
     if (validatePoint(value[index], `${path}[${index}]`, errors) === null) valid = false;
   }
   if (!valid) return null;
+
+  // 相邻重复顶点会产生零长度边：点在多边形内的判定曾因此对任意点返回 true。
+  // 显式闭合环（最后一个点等于第一个点）是合法写法，其余相邻重复一律拒绝。
+  let duplicate = false;
+  for (let index = 0; index < value.length; index += 1) {
+    const next = (index + 1) % value.length;
+    if (!samePoint(value[index], value[next])) continue;
+    if (index === value.length - 1) continue; // 合法的显式闭合点
+    error(
+      errors,
+      `${path}[${next}]`,
+      'duplicate adjacent vertex; remove repeated points (an explicit closing vertex equal to the first is allowed)',
+    );
+    duplicate = true;
+  }
+  if (duplicate) return null;
+
   const area = polygonArea(value);
   if (!(area > AREA_EPSILON)) {
     error(errors, path, `polygon area must be greater than 0, got ${area}`);
@@ -255,13 +290,15 @@ function validateWall(value, path, errors) {
 }
 
 // 包含边界的点在多边形内判定：spawn / 座位允许落在区域边线上。
+// 零长度线段必须直接返回 false：否则 cross / dot / squared 全为 0，
+// 条件恒真，会让闭合环或重复顶点把任意点都判成「在区域内」。
 function pointOnSegment([x, z], [ax, az], [bx, bz]) {
+  const squared = (bx - ax) ** 2 + (bz - az) ** 2;
+  if (squared <= AREA_EPSILON) return false;
   const cross = (x - ax) * (bz - az) - (z - az) * (bx - ax);
   if (Math.abs(cross) > 1e-7) return false;
   const dot = (x - ax) * (bx - ax) + (z - az) * (bz - az);
-  if (dot < -1e-7) return false;
-  const squared = (bx - ax) ** 2 + (bz - az) ** 2;
-  return dot <= squared + 1e-7;
+  return dot >= -1e-7 && dot <= squared + 1e-7;
 }
 
 function pointInPolygon([x, z], polygon) {
@@ -315,9 +352,11 @@ function validateBrand(brand, errors) {
     error(errors, 'space.theme.brand', `expected an object, got ${describe(brand)}`);
     return;
   }
-  checkUnknown(brand, ['name', 'logoText'], 'space.theme.brand', errors);
+  checkUnknown(brand, ['name', 'logoText', 'logoImage', 'fontFamily'], 'space.theme.brand', errors);
   stringField(brand, 'name', 'space.theme.brand', errors);
   stringField(brand, 'logoText', 'space.theme.brand', errors);
+  optionalStringField(brand, 'logoImage', 'space.theme.brand', errors);
+  optionalStringField(brand, 'fontFamily', 'space.theme.brand', errors);
 }
 
 function validatePalette(palette, errors) {
@@ -331,16 +370,37 @@ function validatePalette(palette, errors) {
   }
 }
 
+// 材质色是自由命名的色板（wood / metal / fabric...），键必须是 id，
+// 值必须是 hexColor。阶段 1 只做契约占位，S1b/S3b 的主题化再消费。
+function validateMaterials(materials, errors) {
+  if (!isObject(materials)) {
+    error(errors, 'space.theme.materials', `expected an object, got ${describe(materials)}`);
+    return;
+  }
+  for (const [key, value] of Object.entries(materials)) {
+    const path = `space.theme.materials.${key}`;
+    if (!ID_PATTERN.test(key)) {
+      error(errors, path, `material name must match ${ID_PATTERN}, got ${JSON.stringify(key)}`);
+    }
+    if (typeof value !== 'string') {
+      error(errors, path, `expected a hex color string, got ${describe(value)}`);
+    } else if (!HEX_COLOR.test(value)) {
+      error(errors, path, `expected a 6-digit hex color like "#1a2b3c", got ${JSON.stringify(value)}`);
+    }
+  }
+}
+
 function validateTheme(theme, errors) {
   if (!isObject(theme)) {
     error(errors, 'space.theme', `expected an object, got ${describe(theme)}`);
     return;
   }
-  checkUnknown(theme, ['brand', 'palette'], 'space.theme', errors);
+  checkUnknown(theme, ['brand', 'palette', 'materials'], 'space.theme', errors);
   const brand = objectField(theme, 'brand', 'space.theme', errors);
   if (brand !== null) validateBrand(brand, errors);
   const palette = objectField(theme, 'palette', 'space.theme', errors);
   if (palette !== null) validatePalette(palette, errors);
+  if (Object.hasOwn(theme, 'materials')) validateMaterials(theme.materials, errors);
 }
 
 function validateSpaceMeta(config, errors) {
@@ -356,10 +416,12 @@ function validateSpaceMeta(config, errors) {
   checkUnknown(space, ['id', 'label', 'defaultScene', 'theme'], 'space', errors);
   idField(space, 'id', 'space', errors);
   stringField(space, 'label', 'space', errors);
-  const defaultScene = stringField(space, 'defaultScene', 'space', errors);
+  // defaultScene 首先是一个 id：非法字符在这里得到精确错误；引用检查只对
+  // 合法 id 执行，避免一个坏 id 同时产生「不是 id」和「找不到场景」两条噪音。
+  const defaultScene = idField(space, 'defaultScene', 'space', errors);
   const theme = objectField(space, 'theme', 'space', errors);
   if (theme !== null) validateTheme(theme, errors);
-  return { defaultScene };
+  return { defaultScene: defaultScene !== null && ID_PATTERN.test(defaultScene) ? defaultScene : null };
 }
 
 function validateObstacles(obstacles, path, errors) {
@@ -463,6 +525,50 @@ function validateLabels(labels, path, errors) {
   }
 }
 
+// 装饰地面 / 区域定位多边形。fill 缺省或 null 表示不绘制色块。
+function validateAreas(areas, path, errors) {
+  const ids = new Map();
+  for (let index = 0; index < areas.length; index += 1) {
+    const area = areas[index];
+    const itemPath = `${path}[${index}]`;
+    if (!isObject(area)) {
+      error(errors, itemPath, `expected an object, got ${describe(area)}`);
+      continue;
+    }
+    checkUnknown(area, ['id', 'polygon', 'fill', 'label'], itemPath, errors);
+    const id = optionalIdField(area, 'id', itemPath, errors);
+    registerUnique(ids, id, `${itemPath}.id`, 'area', errors);
+    if (Object.hasOwn(area, 'polygon')) {
+      validatePolygon(area.polygon, `${itemPath}.polygon`, errors);
+    } else {
+      error(errors, `${itemPath}.polygon`, 'missing required field');
+    }
+    optionalNullableColorField(area, 'fill', itemPath, errors);
+    optionalStringField(area, 'label', itemPath, errors);
+  }
+}
+
+// 小地图上的家具矩形；比 3D 家具更轻，只有平面尺寸和颜色。
+function validateMapFurniture(items, path, errors) {
+  const ids = new Map();
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index];
+    const itemPath = `${path}[${index}]`;
+    if (!isObject(item)) {
+      error(errors, itemPath, `expected an object, got ${describe(item)}`);
+      continue;
+    }
+    checkUnknown(item, ['id', 'x', 'z', 'width', 'depth', 'color'], itemPath, errors);
+    const id = optionalIdField(item, 'id', itemPath, errors);
+    registerUnique(ids, id, `${itemPath}.id`, 'mapFurniture', errors);
+    numberField(item, 'x', itemPath, errors);
+    numberField(item, 'z', itemPath, errors);
+    positiveField(item, 'width', itemPath, errors);
+    positiveField(item, 'depth', itemPath, errors);
+    optionalColorField(item, 'color', itemPath, errors);
+  }
+}
+
 function validateInteractables(interactables, path, sceneInteractableIds, errors) {
   for (let index = 0; index < interactables.length; index += 1) {
     const item = interactables[index];
@@ -525,6 +631,7 @@ function validateMap(map, path, errors) {
   colorField(map, 'stroke', path, errors);
 }
 
+// 区域级目的地（可选，保留给单区域快捷入口）；场景级目的地见 validateDestinations。
 function validateDestination(destination, path, errors) {
   if (!isObject(destination)) {
     error(errors, path, `expected an object, got ${describe(destination)}`);
@@ -539,12 +646,71 @@ function validateDestination(destination, path, errors) {
   stringField(destination, 'label', path, errors);
 }
 
+// 场景级命名目的地：一个场景可以有多个（入口 / 工位 / 会议室 / 观景台...），
+// 不再强迫每个 zone 都编造一个 destination。
+function validateDestinations(destinations, path, sceneDestinationIds, errors) {
+  for (let index = 0; index < destinations.length; index += 1) {
+    const destination = destinations[index];
+    const itemPath = `${path}[${index}]`;
+    if (!isObject(destination)) {
+      error(errors, itemPath, `expected an object, got ${describe(destination)}`);
+      continue;
+    }
+    checkUnknown(destination, ['id', 'point', 'label'], itemPath, errors);
+    const id = idField(destination, 'id', itemPath, errors);
+    registerUnique(sceneDestinationIds, id, `${itemPath}.id`, 'destination', errors);
+    if (Object.hasOwn(destination, 'point')) {
+      validatePoint(destination.point, `${itemPath}.point`, errors);
+    } else {
+      error(errors, `${itemPath}.point`, 'missing required field');
+    }
+    stringField(destination, 'label', itemPath, errors);
+  }
+}
+
+// S3b 导览的单站：位置 + 可选朝向 / 停留时间。阶段 1 只校验契约，
+// 不做可达性或视线校验（需要加载后的碰撞/寻路网格）。
+function validateTourWaypoints(waypoints, path, errors) {
+  const ids = new Map();
+  for (let index = 0; index < waypoints.length; index += 1) {
+    const waypoint = waypoints[index];
+    const itemPath = `${path}[${index}]`;
+    if (!isObject(waypoint)) {
+      error(errors, itemPath, `expected an object, got ${describe(waypoint)}`);
+      continue;
+    }
+    checkUnknown(waypoint, ['id', 'point', 'label', 'yaw', 'dwell'], itemPath, errors);
+    const id = optionalIdField(waypoint, 'id', itemPath, errors);
+    registerUnique(ids, id, `${itemPath}.id`, 'waypoint', errors);
+    if (Object.hasOwn(waypoint, 'point')) {
+      validatePoint(waypoint.point, `${itemPath}.point`, errors);
+    } else {
+      error(errors, `${itemPath}.point`, 'missing required field');
+    }
+    optionalStringField(waypoint, 'label', itemPath, errors);
+    optionalNumberField(waypoint, 'yaw', itemPath, errors);
+    optionalPositiveField(waypoint, 'dwell', itemPath, errors);
+  }
+}
+
+function validateTour(tour, path, errors) {
+  if (!isObject(tour)) {
+    error(errors, path, `expected an object, got ${describe(tour)}`);
+    return;
+  }
+  checkUnknown(tour, ['waypoints'], path, errors);
+  const waypoints = arrayField(tour, 'waypoints', path, errors);
+  if (waypoints === null) return;
+  if (waypoints.length === 0) error(errors, `${path}.waypoints`, 'must contain at least one waypoint');
+  validateTourWaypoints(waypoints, `${path}.waypoints`, errors);
+}
+
 function validateZone(zone, path, sceneIds, errors) {
   checkUnknown(
     zone,
     [
-      'id', 'label', 'boundary', 'floor', 'walls', 'obstacles', 'seats',
-      'furniture', 'labels', 'interactables', 'map', 'destination',
+      'id', 'label', 'build', 'boundary', 'floor', 'walls', 'areas', 'obstacles',
+      'seats', 'furniture', 'labels', 'interactables', 'map', 'mapFurniture', 'destination',
     ],
     path,
     errors,
@@ -553,6 +719,14 @@ function validateZone(zone, path, sceneIds, errors) {
   const id = idField(zone, 'id', path, errors);
   registerUnique(sceneIds.zoneIds, id, `${path}.id`, 'zone', errors);
   stringField(zone, 'label', path, errors);
+
+  // zone.build 决定这一块几何由哪个构建器生成；缺省时消费方回退到 scene.build。
+  if (Object.hasOwn(zone, 'build')) {
+    const build = zone.build;
+    if (typeof build !== 'string' || !BUILDS.includes(build)) {
+      error(errors, `${path}.build`, `build must be one of ${BUILDS.join(', ')}, got ${describe(build)}`);
+    }
+  }
 
   const boundary = stringField(zone, 'boundary', path, errors);
   if (boundary !== null && !BOUNDARIES.includes(boundary)) {
@@ -572,6 +746,9 @@ function validateZone(zone, path, sceneIds, errors) {
       validateWall(walls[index], `${path}.walls[${index}]`, errors);
     }
   }
+
+  const areas = arrayField(zone, 'areas', path, errors);
+  if (areas !== null) validateAreas(areas, `${path}.areas`, errors);
 
   const obstacles = arrayField(zone, 'obstacles', path, errors);
   if (obstacles !== null) validateObstacles(obstacles, `${path}.obstacles`, errors);
@@ -593,10 +770,28 @@ function validateZone(zone, path, sceneIds, errors) {
   const map = objectField(zone, 'map', path, errors);
   if (map !== null) validateMap(map, `${path}.map`, errors);
 
-  const destination = objectField(zone, 'destination', path, errors);
-  if (destination !== null) validateDestination(destination, `${path}.destination`, errors);
+  const mapFurniture = arrayField(zone, 'mapFurniture', path, errors);
+  if (mapFurniture !== null) validateMapFurniture(mapFurniture, `${path}.mapFurniture`, errors);
+
+  // 区域目的地现在是可选的：场景级 destinations 承载多命名点，
+  // 只有确实需要单区域快捷入口的 zone 才保留 destination。
+  if (Object.hasOwn(zone, 'destination')) {
+    validateDestination(zone.destination, `${path}.destination`, errors);
+  }
 
   return floor;
+}
+
+function validateFollow(follow, path, errors) {
+  if (!isObject(follow)) {
+    error(errors, path, `expected an object, got ${describe(follow)}`);
+    return;
+  }
+  checkUnknown(follow, ['yaw', 'pitch', 'eyeHeight', 'followDistance'], path, errors);
+  optionalNumberField(follow, 'yaw', path, errors);
+  optionalNumberField(follow, 'pitch', path, errors);
+  optionalPositiveField(follow, 'eyeHeight', path, errors);
+  optionalPositiveField(follow, 'followDistance', path, errors);
 }
 
 function validateCamera(camera, path, errors) {
@@ -604,12 +799,13 @@ function validateCamera(camera, path, errors) {
     error(errors, path, `expected an object, got ${describe(camera)}`);
     return;
   }
-  checkUnknown(camera, ['floor', 'overview'], path, errors);
+  checkUnknown(camera, ['floor', 'overview', 'follow'], path, errors);
   if (Object.hasOwn(camera, 'floor')) {
     validatePolygon(camera.floor, `${path}.floor`, errors);
   } else {
     error(errors, `${path}.floor`, 'missing required field');
   }
+  if (Object.hasOwn(camera, 'follow')) validateFollow(camera.follow, `${path}.follow`, errors);
   const overviewPath = `${path}.overview`;
   if (!Object.hasOwn(camera, 'overview')) {
     error(errors, overviewPath, 'missing required field');
@@ -634,11 +830,21 @@ function validateCamera(camera, path, errors) {
 }
 
 function validateScene(scene, path, sceneIds, errors) {
-  checkUnknown(scene, ['id', 'label', 'spawn', 'spawnYaw', 'build', 'camera', 'zones'], path, errors);
+  checkUnknown(
+    scene,
+    [
+      'id', 'label', 'floorLabel', 'mapTitle', 'spawn', 'spawnYaw', 'build',
+      'camera', 'destinations', 'tour', 'zones',
+    ],
+    path,
+    errors,
+  );
 
   const id = idField(scene, 'id', path, errors);
   registerUnique(sceneIds.sceneIds, id, `${path}.id`, 'scene', errors);
   stringField(scene, 'label', path, errors);
+  optionalStringField(scene, 'floorLabel', path, errors);
+  optionalStringField(scene, 'mapTitle', path, errors);
 
   let spawn = null;
   if (Object.hasOwn(scene, 'spawn')) {
@@ -655,6 +861,14 @@ function validateScene(scene, path, sceneIds, errors) {
 
   const camera = objectField(scene, 'camera', path, errors);
   if (camera !== null) validateCamera(camera, `${path}.camera`, errors);
+
+  const destinations = arrayField(scene, 'destinations', path, errors);
+  if (destinations !== null) {
+    if (destinations.length === 0) error(errors, `${path}.destinations`, 'must contain at least one destination');
+    validateDestinations(destinations, `${path}.destinations`, sceneIds.destinationIds, errors);
+  }
+
+  if (Object.hasOwn(scene, 'tour')) validateTour(scene.tour, `${path}.tour`, errors);
 
   const zones = arrayField(scene, 'zones', path, errors);
   if (zones === null) return;
@@ -694,6 +908,7 @@ function validateScenes(config, errors) {
     zoneIds: null,
     seatIds: null,
     interactableIds: null,
+    destinationIds: null,
   };
   for (let index = 0; index < scenes.length; index += 1) {
     const scene = scenes[index];
@@ -705,6 +920,7 @@ function validateScenes(config, errors) {
     sceneIds.zoneIds = new Map();
     sceneIds.seatIds = new Map();
     sceneIds.interactableIds = new Map();
+    sceneIds.destinationIds = new Map();
     validateScene(scene, scenePath, sceneIds, errors);
   }
   return sceneIds.sceneIds;

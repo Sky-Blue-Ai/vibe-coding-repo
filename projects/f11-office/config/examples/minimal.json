@@ -31,6 +31,9 @@
           "position": [0, 14, 8]
         }
       },
+      "destinations": [
+        { "id": "entry", "point": [0, 0], "label": "大厅入口" }
+      ],
       "zones": [
         {
           "id": "lobby",
@@ -43,6 +46,7 @@
             [[4, 3], [-4, 3]],
             [[-4, 3], [-4, -3]]
           ],
+          "areas": [],
           "obstacles": [
             { "id": "counter", "x": 2, "z": -2, "width": 1, "depth": 0.5 }
           ],
@@ -74,6 +78,7 @@
             }
           ],
           "map": { "fill": "#e5e6d8", "stroke": "#9eb2a4" },
+          "mapFurniture": [],
           "destination": { "point": [0, 0], "label": "大厅入口" }
         }
       ]
