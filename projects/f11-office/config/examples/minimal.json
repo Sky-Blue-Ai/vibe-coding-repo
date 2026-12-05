@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "space": {
+    "id": "minimal-space",
+    "label": "最小空间",
+    "defaultScene": "lobby",
+    "theme": {
+      "brand": {
+        "name": "Vibe Coding",
+        "logoText": "VC"
+      },
+      "palette": {
+        "accent": "#c58a5a",
+        "background": "#eef3ed",
+        "surface": "#f7f4ec",
+        "text": "#24302f"
+      }
+    }
+  },
+  "scenes": [
+    {
+      "id": "lobby",
+      "label": "大厅",
+      "spawn": [0, 0],
+      "spawnYaw": 0,
+      "build": "zones",
+      "camera": {
+        "floor": [[-4, -3], [4, -3], [4, 3], [-4, 3]],
+        "overview": {
+          "target": [0, 0, 0],
+          "position": [0, 14, 8]
+        }
+      },
+      "zones": [
+        {
+          "id": "lobby",
+          "label": "大厅",
+          "boundary": "exterior",
+          "floor": [[-4, -3], [4, -3], [4, 3], [-4, 3]],
+          "walls": [
+            [[-4, -3], [4, -3]],
+            [[4, -3], [4, 3]],
+            [[4, 3], [-4, 3]],
+            [[-4, 3], [-4, -3]]
+          ],
+          "obstacles": [
+            { "id": "counter", "x": 2, "z": -2, "width": 1, "depth": 0.5 }
+          ],
+          "seats": [
+            {
+              "id": "seat-1",
+              "x": 0,
+              "z": 1,
+              "facing": 1,
+              "label": "长椅",
+              "height": 0.5,
+              "style": "bench"
+            }
+          ],
+          "furniture": [
+            { "kind": "counter", "x": 2, "z": -2, "width": 1, "depth": 0.5, "height": 1 }
+          ],
+          "labels": [
+            { "text": "大厅", "x": 0, "z": 2, "width": 2, "color": "#f3e7d2" }
+          ],
+          "interactables": [
+            {
+              "id": "lights",
+              "kind": "state",
+              "label": "灯开关",
+              "center": [3.5, 2.5],
+              "actions": ["toggle"],
+              "radius": 2
+            }
+          ],
+          "map": { "fill": "#e5e6d8", "stroke": "#9eb2a4" },
+          "destination": { "point": [0, 0], "label": "大厅入口" }
+        }
+      ]
+    }
+  ]
+}

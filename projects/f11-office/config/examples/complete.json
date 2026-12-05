@@ -1,0 +1,199 @@
+{
+  "schemaVersion": 1,
+  "space": {
+    "id": "demo-space",
+    "label": "示例空间",
+    "defaultScene": "office",
+    "theme": {
+      "brand": {
+        "name": "Vibe Coding",
+        "logoText": "VIBE"
+      },
+      "palette": {
+        "accent": "#c58a5a",
+        "background": "#eef3ed",
+        "surface": "#f7f4ec",
+        "text": "#24302f"
+      }
+    }
+  },
+  "scenes": [
+    {
+      "id": "office",
+      "label": "办公室",
+      "spawn": [1, 1],
+      "spawnYaw": -1.95,
+      "build": "zones",
+      "camera": {
+        "floor": [[-5, -4], [5, -4], [5, 4], [-5, 4]],
+        "overview": {
+          "target": [0, 0, 0],
+          "position": [0, 20, 14]
+        }
+      },
+      "zones": [
+        {
+          "id": "main",
+          "label": "共享大厅",
+          "boundary": "exterior",
+          "floor": [[-5, -4], [5, -4], [5, 4], [-5, 4]],
+          "walls": [
+            [[-5, -4], [5, -4]],
+            [[5, -4], [5, 4]],
+            [[5, 4], [-5, 4]],
+            [[-5, 4], [-5, -4]]
+          ],
+          "obstacles": [
+            {
+              "id": "front-desk",
+              "x": 3,
+              "z": 2,
+              "width": 1.2,
+              "depth": 0.6,
+              "height": 1.05,
+              "color": "#a87f5f"
+            }
+          ],
+          "seats": [
+            {
+              "id": "desk-chair-0",
+              "x": 0,
+              "z": 1,
+              "facing": 1,
+              "label": "工位椅",
+              "height": 0.55,
+              "style": "deskChair"
+            },
+            {
+              "id": "window-stool-0",
+              "x": -4,
+              "z": -2,
+              "facing": -1,
+              "axis": "x",
+              "label": "高脚凳",
+              "height": 0.75,
+              "style": "stool"
+            }
+          ],
+          "furniture": [
+            {
+              "id": "front-counter",
+              "kind": "counter",
+              "x": 3,
+              "z": 2,
+              "width": 1.2,
+              "depth": 0.6,
+              "height": 1.05,
+              "color": "#c8a887"
+            }
+          ],
+          "labels": [
+            { "text": "共享大厅", "x": 0, "z": 3, "width": 2.4, "color": "#f3e7d2" }
+          ],
+          "interactables": [
+            {
+              "id": "coffee",
+              "kind": "pulse",
+              "label": "咖啡机",
+              "center": [4, 3],
+              "actions": ["start"],
+              "radius": 2
+            },
+            {
+              "id": "lights",
+              "kind": "state",
+              "label": "灯开关",
+              "center": [-4.5, 3.5],
+              "actions": ["toggle"]
+            }
+          ],
+          "map": { "fill": "#e5e6d8", "stroke": "#9eb2a4" },
+          "destination": { "point": [0, 0], "label": "大厅入口" }
+        },
+        {
+          "id": "meeting",
+          "label": "会议室",
+          "boundary": "interior",
+          "floor": [[-4, -3], [-1.5, -3], [-1.5, 1], [-4, 1]],
+          "walls": [
+            [[-4, -3], [-1.5, -3]],
+            [[-1.5, -3], [-1.5, -0.5]],
+            [[-1.5, 0.2], [-1.5, 1]]
+          ],
+          "obstacles": [
+            { "x": -2.75, "z": -1, "width": 1.8, "depth": 0.8 }
+          ],
+          "seats": [
+            {
+              "id": "meeting-0",
+              "x": -2.75,
+              "z": -2.2,
+              "facing": 1,
+              "label": "会议椅",
+              "height": 0.55,
+              "style": "deskChair"
+            }
+          ],
+          "furniture": [
+            { "kind": "fridge", "x": -3.7, "z": 0.4, "width": 0.6, "depth": 0.6, "height": 1.8 }
+          ],
+          "labels": [
+            { "text": "会议室", "x": -2.75, "z": 0.5, "width": 1.6, "color": "#eef2e8" }
+          ],
+          "interactables": [],
+          "map": { "fill": "#efe4cd", "stroke": "#cdb994" },
+          "destination": { "point": [-2.75, -1], "label": "会议室" }
+        }
+      ]
+    },
+    {
+      "id": "rooftop",
+      "label": "天台",
+      "spawn": [0, 2],
+      "spawnYaw": 3.14159,
+      "build": "roof",
+      "camera": {
+        "floor": [[-4, -4], [4, -4], [4, 4], [-4, 4]],
+        "overview": {
+          "target": [0, 0, 0],
+          "position": [0, 16, 10]
+        }
+      },
+      "zones": [
+        {
+          "id": "rooftop",
+          "label": "天台 / 露台",
+          "boundary": "exterior",
+          "floor": [[-4, -4], [4, -4], [4, 4], [-4, 4]],
+          "walls": [
+            [[-4, -4], [4, -4]],
+            [[4, -4], [4, 4]],
+            [[4, 4], [-4, 4]],
+            [[-4, 4], [-4, -4]]
+          ],
+          "obstacles": [
+            { "id": "planter", "x": 2, "z": 2, "width": 0.9, "depth": 0.9, "height": 0.6 }
+          ],
+          "seats": [
+            {
+              "id": "roof-bench",
+              "x": 0,
+              "z": -2,
+              "facing": 1,
+              "label": "天台长椅",
+              "height": 0.5,
+              "style": "bench"
+            }
+          ],
+          "furniture": [],
+          "labels": [
+            { "text": "天台", "x": 0, "z": 3, "width": 1.8, "color": "#eef2e8" }
+          ],
+          "interactables": [],
+          "map": { "fill": "#ded0b6", "stroke": "#b29a76" },
+          "destination": { "point": [0, 0], "label": "天台入口" }
+        }
+      ]
+    }
+  ]
+}
