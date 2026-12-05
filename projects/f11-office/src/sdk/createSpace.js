@@ -10,7 +10,7 @@ import { disposeScene } from '../dispose.js';
 import { connectOffice } from '../multiplayer.js';
 import { localInputBlocked, sceneSwitchIntent } from '../sceneTransition.js';
 import {
-  defaultInteractState, interactAction, interactObjectsFor, interactionRadius, nextInteractState,
+  defaultInteractState, interactAction, interactObjectsFor, interactionRadius, interactRadiusOf, nextInteractState,
 } from '../interact.js';
 import {
   applyInteractState as applyInteractView, localInteractResponse, syncSceneInteractState,
@@ -1073,7 +1073,10 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
       // 距离用共享中心点（与服务端同一份数据）；视线遮挡仍用几何中心。
       const spec = interactObjectsFor(sceneId)[interaction.object.userData.interact];
       const [centerX, centerZ] = spec?.center ?? [center.x, center.z];
-      const near = Math.hypot(position.x - centerX, position.z - centerZ) <= maxInteractDistance;
+      // 配置里显式给出的单物件 radius 优先（服务端 validateInteract 用同一规则）；
+      // 电梯不在 interact JSON 里，仍沿用全局 2m。
+      const near = Math.hypot(position.x - centerX, position.z - centerZ)
+        <= interactRadiusOf(spec, maxInteractDistance);
       eyePoint.set(position.x, 1.45, position.z);
       sightDirection.set(center.x - eyePoint.x, Math.max(.5, center.y - eyePoint.y), center.z - eyePoint.z);
       const sightDistance = sightDirection.length();

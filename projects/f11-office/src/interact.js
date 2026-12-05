@@ -54,6 +54,20 @@ export function interactAction(objectId, sceneId = 'office') {
   return interactObjectsFor(sceneId)[objectId]?.actions[0] ?? '';
 }
 
+// 单个物件的交互半径：配置里的 radius 优先，缺省沿用全局 2 米。
+// 客户端 aim() 与服务端 validateInteract() 必须共用这一条规则，
+// 否则会出现「本地能点、服务端 too-far」或反过来漏判。
+export function interactRadiusOf(object, fallback = interactionRadius) {
+  return Number.isFinite(object?.radius) ? object.radius : fallback;
+}
+
+// 以配置 center 为圆心判断是否在交互半径内（含边界）。
+export function withinInteractRange(object, x, z, fallback = interactionRadius) {
+  if (!object?.center) return false;
+  const [centerX, centerZ] = object.center;
+  return Math.hypot(x - centerX, z - centerZ) <= interactRadiusOf(object, fallback);
+}
+
 // 服务端校验：场景白名单 → 物件白名单 → 动作 → 坐标 → 距离。
 // 返回 { ok, object } 或 { ok: false, reason }；reason 只用于调试与拒绝提示。
 export function validateInteract({ sceneId = 'office', objectId, action, x, z, radius = interactionRadius } = {}) {
@@ -64,10 +78,8 @@ export function validateInteract({ sceneId = 'office', objectId, action, x, z, r
   const object = objects[objectId];
   if (!object.actions.includes(action)) return { ok: false, reason: 'invalid-action' };
   if (!Number.isFinite(x) || !Number.isFinite(z)) return { ok: false, reason: 'invalid-pose' };
-  const [centerX, centerZ] = object.center;
   // 配置可覆盖单物件半径；缺省沿用调用方半径（当前实现 2 米）。
-  const limit = object.radius ?? radius;
-  if (Math.hypot(x - centerX, z - centerZ) > limit) return { ok: false, reason: 'too-far' };
+  if (!withinInteractRange(object, x, z, radius)) return { ok: false, reason: 'too-far' };
   return { ok: true, object };
 }
 

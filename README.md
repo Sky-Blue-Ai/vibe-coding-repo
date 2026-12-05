@@ -176,18 +176,38 @@ node scripts/headless-multi-scene.mjs --port 5216 --report /tmp/c3.json --screen
 导航、服务端场景白名单与出生点/座位/互动状态会按 `sceneOrder` 自动生成；
 如果新场景需要新的几何构建器，才需要改 `src/main.js` 的 builder 分发。
 
-**configHash**：加载器对合并后的配置做键排序 + FNV-1a 64 位稳定哈希
-（`configHash`，16 位十六进制），浏览器与 Node 结果一致。服务端把它写进房间
-schema 的初始 state（join ack 快照），客户端 join 时也会在 options 里带上；
-两边不一致时：
+**configHash + buildVersion**：`configHash` 是加载器对合并后的配置（只覆盖
+`config/scenes/*.json` 的数据）做键排序 + FNV-1a 64 位稳定哈希得到的 16 位
+十六进制指纹；`buildVersion` 取 `package.json` 的 `version`，覆盖 builder /
+导航 / 互动映射等**代码**。部署新代码时递增 version，哈希和代码版本一起决定
+客户端能否加入：
 
-- 服务端在 `onJoin` 直接以 `config-mismatch:client=…:server=…` 拒绝入房；
-- 客户端在 join 错误或初始 state 快照里发现 hash 不同，会停止联机并在状态栏
-  显示「配置版本不一致 · 客户端 … / 服务端 …，请刷新页面」，而不是静默用两套
-  坐标继续同步。
+- 服务端持有 `configHash` / `buildVersion` 时，join **必须携带两者**。缺失返回
+  `config-hash-required` / `build-version-required`；不一致返回
+  `config-mismatch:client=…:server=…` / `build-mismatch:…`，直接拒绝入房。
+- 客户端在 join 错误或初始 state 快照里发现任一不同，会停止联机并在状态栏
+  显示「配置版本不一致 · 请刷新页面」或「客户端/服务端版本不一致 · 请刷新页面
+  或更新」，而不是静默用两套坐标 / 两套代码继续同步。
+- `/health` 暴露 `{ ok, schemaVersion, configHash, buildVersion, scenes }`；
+  集成脚本 / headless 先从 `/health` 读取两个字段再 join（见
+  `scripts/server-version.mjs`）。
 
-服务端 `/health` 同时暴露 `{ ok, schemaVersion, configHash, scenes }`，便于确认
-静态前端与房间服务是否来自同一份 `config/scenes`。
+**config vs code 边界**（阶段 1，不把材质 / 装饰全部数据化）：
+
+| 内容 | 来源 | 说明 |
+| --- | --- | --- |
+| 区域、碰撞、座位、家具、目的地、相机、`spawn` / `spawnYaw` | `config/scenes/*.json` | 新增纯数据场景只需加 JSON + 登记到 `sceneSources`。 |
+| `space` 元数据（`id` / `label` / `defaultScene` / `theme`） | 配置 | 合并时只取第一份（office）的 `space`；多份必须兼容。 |
+| `zones[].build` | 配置 | **必填**；多 builder 场景由它唯一决定具名几何来源，无缺省回退。 |
+| `interactable.center` | 配置 | 距离校验与 builder 摆放的唯一来源：`office.js` / `floor2.js` 从配置 center 建组。 |
+| `interactable.radius` | 配置（可选） | 缺省 2m；客户端 `aim()` 与服务端 `validateInteract()` 共用。电梯例外，固定 2m。 |
+| `spawn` 与 `destinations.entry` | 配置 | 加载时断言 `spawn === entry.point`，不一致直接报错。 |
+| 电梯网络（`elevators`） | 代码 | v1 尚无电梯坐标；目标场景与 label 由场景数据派生。 |
+| 互动持久状态键（`lights` / `screen`） | 代码 | `nextInteractState` 固定映射；JSON 只声明 kind / actions。 |
+| builder 材质、灯光、装饰、程序化模型 | 代码 | 本阶段不数据化（视觉不变）。 |
+
+服务端 `/health` 的 `configHash` / `buildVersion` 便于确认静态前端与房间服务
+是否来自同一份配置和同一版代码。
 
 > 阶段 1 仍保留在代码侧的字段：电梯网络（`elevators`，只有 id / label，没有
 > 坐标，v1 schema 尚未覆盖）、灯的持久状态键（`nextInteractState` 按
@@ -200,7 +220,7 @@ schema 的初始 state（join ack 快照），客户端 join 时也会在 option
 npm test
 ```
 
-用 `node:test` 校验布局数据契约、`canWalk`/A* 寻路、每个座位至少一条可到达的 approach、接待区/茶水间可达性，以及小地图/寻路网格覆盖所有区域地面。场景相关测试还会校验：天台出生点与目的地可达、天台每个座位可从入口寻路到达、两套碰撞/座位互不污染、切回办公室后的 `canWalk` 采样与切换前逐点一致。互动同步测试覆盖物件白名单、动作校验、2m 距离边界、状态 reducer 与每客户端 4 次/秒的滑动窗口限流。多场景测试（`test/multi-scene.test.js`）另外覆盖：场景白名单、两个场景各自 24 个出生点可走且不重叠、按场景座位仲裁与占用键隔离、按场景互动状态分组、切换冷却与 peers 过滤。`test/config-scenes.test.js` 断言三份场景 JSON 能通过加载器校验、登记顺序正确，以及 `configHash` 对键顺序稳定、对内容变化敏感；`test/config.test.js` 继续覆盖 schema v1 的 65+ 非法 fixture 精确错误路径。
+用 `node:test` 校验布局数据契约、`canWalk`/A* 寻路、每个座位至少一条可到达的 approach、接待区/茶水间可达性，以及小地图/寻路网格覆盖所有区域地面。场景相关测试还会校验：天台出生点与目的地可达、天台每个座位可从入口寻路到达、两套碰撞/座位互不污染、切回办公室后的 `canWalk` 采样与切换前逐点一致。互动同步测试覆盖物件白名单、动作校验、2m 距离边界、状态 reducer 与每客户端 4 次/秒的滑动窗口限流。多场景测试（`test/multi-scene.test.js`）另外覆盖：场景白名单、两个场景各自 24 个出生点可走且不重叠、按场景座位仲裁与占用键隔离、按场景互动状态分组、切换冷却与 peers 过滤。`test/config-scenes.test.js` 断言三份场景 JSON 能通过加载器校验、登记顺序正确，以及 `configHash` 对键顺序稳定、对内容变化敏感；`test/config.test.js` 继续覆盖 schema v1 的非法 fixture 精确错误路径。`test/golden-data.test.js` 用 committed golden 锁定关键派生几何（floor / meeting / workArea / desks / conference / planters / rooftopLayout / floorTwoLayout / interactable center）与固定采样集的 `canWalk`；`test/version.test.js` 覆盖版本缺失 / 不一致 / 一致；`test/multiplayer-lifecycle.test.js` 断言版本不一致后 room listeners 归零且 destroy 只 leave 一次。
 
 ### 构建
 

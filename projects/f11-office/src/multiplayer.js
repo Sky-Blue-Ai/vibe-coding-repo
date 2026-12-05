@@ -1,5 +1,8 @@
 import { Client } from '@colyseus/sdk';
-import { configHash, isSceneId, scenePlayers } from './layout.js';
+import {
+  buildVersion, configHash, isSceneId, scenePlayers,
+} from './layout.js';
+import { VERSION_REASONS } from './version.js';
 
 // 联机服务地址只认 window.F11_OFFICE_SERVER（部署方在页面加载前设置），否则用同源。
 // 不读取 URL 参数：?server= 会把访客昵称 POST 到任意地址，是可被分享链接利用的攻击面。
@@ -43,11 +46,14 @@ export function connectOffice(name, {
   sceneId: initialScene = 'office',
   onStatus, onJoin, onPeers, onSeatResult, onInteract, onInteractState, onInteractResult,
   onSceneChange, onSceneError,
-}) {
+  // 仅测试注入：默认用真实 Colyseus Client；生命周期测试用假 client 驱动
+  // join / 初始 state / leave，不依赖网络与浏览器。
+  createClient = url => new Client(url),
+} = {}) {
   const server = officeServer();
   let client = null;
   try {
-    client = new Client(server.url);
+    client = createClient(server.url);
   } catch (error) {
     // 地址非法时 join 也不应该抛到 main.js 的 submit 回调，3D 场景必须照常启动。
     console.warn('multiplayer: 无法创建联机客户端', error);
@@ -63,9 +69,11 @@ export function connectOffice(name, {
   // 期间不要因为「旧 sceneId 还在」而把客户端切回去。
   let sceneAckPending = null;
   let room = null, online = false, lastPose = null, lastSent = -Infinity;
-  let attempts = 0, retryTimer = null, connecting = false, stopped = false;
-  // 配置 hash 不一致不可通过重试自愈：只提示一次并停止联机（单机仍可玩）。
-  let configMismatch = false;
+  let attempts = 0, retryTimer = null, connecting = false;
+  // stopped 只表示「不再重试 / 不再新连接」；disposed 表示 stop() 已经执行过
+  // 一次性清理。二者分开后，版本不一致把 stopped 置位不会让后来的 stop()
+  // 误以为自己已经清理过而直接 return。
+  let stopped = false, disposed = false;
   // 每个场景单独记录已下发的互动状态，避免 15Hz 的 pose 同步反复触发界面。
   const lastInteractState = new Map();
 
@@ -76,6 +84,45 @@ export function connectOffice(name, {
   function scheduleRetry(delay) {
     if (stopped) return;
     retryTimer = setTimeout(() => { retryTimer = null; void connect(); }, delay);
+  }
+
+  // 统一的房间清理：取消重连、移除所有监听、主动 leave 并清空引用。
+  // 版本不一致和 stop()/destroy() 都走这里；可重复调用（第二次 room 已为 null）。
+  function cleanupRoom() {
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    const leaving = room;
+    room = null;
+    online = false;
+    lastPose = null;
+    sceneAckPending = null;
+    pendingScene = null;
+    lastInteractState.clear();
+    if (leaving) {
+      leaving.removeAllListeners();
+      leaving.leave().catch(() => { /* 已经断开 */ });
+    }
+  }
+
+  // 版本不一致不可通过重试自愈：停止联机、清理房间并在状态栏明确提示。
+  function rejectVersion(message, detail) {
+    console.error(`multiplayer: ${message}`, detail);
+    stopped = true;
+    cleanupRoom();
+    onStatus(message);
+  }
+
+  function versionStatus(detail) {
+    if (detail.includes(VERSION_REASONS.configHashRequired)
+      || detail.includes(VERSION_REASONS.buildVersionRequired)) {
+      return '客户端版本过旧 · 缺少场景配置/构建版本，请刷新页面或更新客户端';
+    }
+    if (detail.includes(VERSION_REASONS.buildMismatch)) {
+      return `客户端/服务端版本不一致 · 客户端 ${buildVersion}，请刷新页面或更新客户端`;
+    }
+    return `配置版本不一致 · 客户端 ${configHash}，请刷新页面`;
   }
 
   function handleFailure(prefix) {
@@ -97,7 +144,7 @@ export function connectOffice(name, {
     try {
       // 新 session 仍带当前本地场景；服务端据此决定出生点。断线重连不扩展身份保持。
       const joined = await client.join('office', {
-        name, sceneId: activeScene, configHash,
+        name, sceneId: activeScene, configHash, buildVersion,
       });
       connecting = false;
       if (stopped) {
@@ -109,21 +156,19 @@ export function connectOffice(name, {
       room = joined;
 
       function sync(state) {
-        // join ack（初始 state 快照）携带服务端配置 hash；与本地不同说明
-        // 静态前端与房间服务不是同一份 config/scenes，必须明确报错。
+        // join ack（初始 state 快照）携带服务端 configHash / buildVersion；
+        // 任一不同说明静态前端与房间服务不是同一份配置或代码，必须明确报错。
         const serverHash = typeof state?.configHash === 'string' ? state.configHash : '';
-        if (serverHash && serverHash !== configHash) {
-          if (!configMismatch) {
-            configMismatch = true;
-            stopped = true;
-            online = false;
-            if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
-            console.error('multiplayer: 客户端与服务端场景配置 hash 不一致', {
-              client: configHash, server: serverHash,
-            });
-            onStatus(`配置版本不一致 · 客户端 ${configHash} / 服务端 ${serverHash}，请刷新页面`);
-            joined.leave().catch(() => { /* 已经断开 */ });
-          }
+        const serverBuild = typeof state?.buildVersion === 'string' ? state.buildVersion : '';
+        if ((serverHash && serverHash !== configHash)
+          || (serverBuild && serverBuild !== buildVersion)) {
+          const detail = { client: configHash, server: serverHash, clientBuild: buildVersion, serverBuild };
+          rejectVersion(
+            serverBuild && serverBuild !== buildVersion
+              ? `客户端/服务端版本不一致 · 客户端 ${buildVersion} / 服务端 ${serverBuild}，请刷新页面或更新`
+              : `配置版本不一致 · 客户端 ${configHash} / 服务端 ${serverHash}，请刷新页面`,
+            detail,
+          );
           return;
         }
         const me = state?.players?.get(joined.sessionId);
@@ -236,14 +281,13 @@ export function connectOffice(name, {
       sync(joined.state);
     } catch (error) {
       connecting = false;
-      // 服务端在 onJoin 拒绝不一致的 hash；这是部署版本错误，重试没有意义。
+      // 服务端在 onJoin 拒绝缺失 / 不一致的版本；这是部署版本错误，重试没有意义。
       const detail = String(error?.message ?? error);
-      if (detail.includes('config-mismatch')) {
-        configMismatch = true;
-        stopped = true;
-        online = false;
-        onStatus('配置版本不一致 · 客户端与服务端场景配置不同，请刷新页面');
-        console.error('multiplayer: 客户端与服务端场景配置 hash 不一致', error);
+      if (detail.includes(VERSION_REASONS.configHashRequired)
+        || detail.includes(VERSION_REASONS.buildVersionRequired)
+        || detail.includes(VERSION_REASONS.configMismatch)
+        || detail.includes(VERSION_REASONS.buildMismatch)) {
+        rejectVersion(versionStatus(detail), error);
         return;
       }
       console.warn('multiplayer: 加入房间失败', error);
@@ -291,24 +335,13 @@ export function connectOffice(name, {
       return true;
     },
     // createSpace.destroy 用：停止重连、移除所有房间监听并主动 leave。
-    // 幂等，且会取消尚未完成的 join（join 完成后由 connect() 自己 leave）。
+    // 幂等：第一次调用一定执行清理并返回 true（即使此前因版本不一致把
+    // stopped 置位），之后返回 false。join 尚未完成时由 connect() 自己 leave。
     stop() {
-      if (stopped) return false;
+      if (disposed) return false;
+      disposed = true;
       stopped = true;
-      if (retryTimer) {
-        clearTimeout(retryTimer);
-        retryTimer = null;
-      }
-      const leaving = room;
-      room = null;
-      online = false;
-      lastPose = null;
-      sceneAckPending = null;
-      pendingScene = null;
-      if (leaving) {
-        leaving.removeAllListeners();
-        leaving.leave().catch(() => { /* 已经断开 */ });
-      }
+      cleanupRoom();
       return true;
     },
   };

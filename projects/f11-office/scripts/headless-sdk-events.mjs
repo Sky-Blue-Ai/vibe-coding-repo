@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@colyseus/sdk';
 import { scenes, seatApproaches, seatsById } from '../src/layout.js';
 import { sceneNavigations } from '../src/navigation.js';
+import { fetchServerVersion } from './server-version.mjs';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -146,6 +147,7 @@ class Cdp {
 
 async function main() {
   const server = await startServer();
+  const version = await fetchServerVersion(baseUrl);
   const debugPort = 9300 + Math.floor(Math.random() * 500);
   const { child: chrome, profile } = await launchChrome(debugPort);
   let cdp;
@@ -214,7 +216,7 @@ async function main() {
     const peersAfterJoin = joined.events.peers;
 
     // 第二个客户端加入同一房间：A 的在线列表变化。
-    peer = await new Client(baseUrl).join('office', { name: 'EventsB', sceneId: 'office' });
+    peer = await new Client(baseUrl).join('office', { name: 'EventsB', sceneId: 'office', ...version });
     await waitFor(async () => {
       const events = await evaluate('window.__sdkHost.events.peers');
       return events >= peersAfterJoin + 1;

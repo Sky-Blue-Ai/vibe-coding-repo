@@ -1,6 +1,9 @@
 import { ErrorCode, Room, ServerError } from '@colyseus/core';
 import { schema, t } from '@colyseus/schema';
-import { configHash, isSceneId, scenes, sceneOrder } from '../src/layout.js';
+import {
+  buildVersion, configHash, isSceneId, scenes, sceneOrder,
+} from '../src/layout.js';
+import { checkClientVersion, versionRejectionMessage } from '../src/version.js';
 import {
   createInteractRateLimiter, nextInteractState, validateInteract,
 } from '../src/interact.js';
@@ -36,6 +39,9 @@ const OfficeState = schema({
   // 服务端加载的场景配置哈希。随 join ack（初始 state 快照）下发给客户端；
   // 客户端与本地 hash 不一致时明确报错，而不是静默用两套坐标。
   configHash: t.string(),
+  // 代码版本（builder / 导航 / 互动映射等）。configHash 覆盖 JSON，
+  // buildVersion 覆盖代码，两者一起决定客户端能否加入。
+  buildVersion: t.string(),
 });
 
 export class OfficeRoom extends Room {
@@ -53,6 +59,7 @@ export class OfficeRoom extends Room {
 
   onCreate() {
     this.state.configHash = configHash;
+    this.state.buildVersion = buildVersion;
     // 灯默认打开、投影幕默认升起；房间常驻（autoDispose=false），刷新后仍是同一份状态。
     for (const sceneId of sceneOrder) {
       this.state.sceneStates.set(sceneId, new SceneState(sceneStateDefaults()));
@@ -184,13 +191,14 @@ export class OfficeRoom extends Room {
   }
 
   onJoin(client, options) {
-    // 客户端如果带了配置 hash，必须与服务端一致；旧客户端 / 集成脚本不带时放行，
-    // 由初始 state 快照里的 configHash 让新版客户端自行校验。
-    const clientHash = typeof options?.configHash === 'string' ? options.configHash : '';
-    if (clientHash && clientHash !== configHash) {
+    // 服务端持有 configHash / buildVersion 时，join 必须携带且完全一致：
+    // 缺失返回 config-hash-required / build-version-required，不一致返回
+    // config-mismatch / build-mismatch。旧客户端不会静默混用两套配置。
+    const verdict = checkClientVersion(options, { configHash, buildVersion });
+    if (!verdict.ok) {
       throw new ServerError(
         ErrorCode.APPLICATION_ERROR,
-        `config-mismatch:client=${clientHash}:server=${configHash}`,
+        versionRejectionMessage(verdict.reason, verdict.client, verdict.server),
       );
     }
     const number = this.nextNumber++;

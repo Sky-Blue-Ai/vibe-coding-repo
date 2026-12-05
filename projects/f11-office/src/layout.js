@@ -12,6 +12,7 @@
 import officeConfig from '../config/scenes/office.json' with { type: 'json' };
 import office2fConfig from '../config/scenes/office-2f.json' with { type: 'json' };
 import rooftopConfig from '../config/scenes/rooftop.json' with { type: 'json' };
+import packageJson from '../package.json' with { type: 'json' };
 import { formatErrors, validateSpace } from './config/validator.js';
 
 // 场景配置登记表：顺序即 sceneOrder，也是「新增场景」的唯一登记点。
@@ -74,6 +75,10 @@ export function configHashOf(config) {
 
 export const configHash = configHashOf(spaceConfig);
 export const schemaVersion = spaceConfig.schemaVersion;
+// configHash 只覆盖 JSON 数据；builder / 导航 / 互动映射等代码改动不会改变它。
+// buildVersion 覆盖代码版本（当前取 package.json version，部署时随发布递增）：
+// 两者一起写进 /health 与 join ack，客户端 / 服务端任一不一致都明确报错。
+export const buildVersion = packageJson.version;
 
 // ── 配置 → 运行时场景 ────────────────────────────────────────
 // v1 的 destinations 是数组；现有代码 / 测试按 id 取对象，这里保持旧形状。
@@ -83,6 +88,16 @@ function destinationsOf(scene) {
 
 function adaptScene(scene) {
   const destinations = destinationsOf(scene);
+  // spawn 与 destinations.entry 是同一语义的两份写法：加载时强制一致，
+  // 避免客户端出生点和「入口」按钮/小地图指向不同位置。
+  if (destinations.entry
+    && (scene.spawn[0] !== destinations.entry.point[0]
+      || scene.spawn[1] !== destinations.entry.point[1])) {
+    throw new Error(
+      `${scene.id}: spawn [${scene.spawn}] 必须与 destinations.entry.point `
+      + `[${destinations.entry.point}] 一致`,
+    );
+  }
   return {
     id: scene.id,
     label: scene.label,
@@ -115,8 +130,9 @@ export const scenes = Object.fromEntries(
 // office.js 仍按原具名常量构建主办公区；下面的值全部从 office 场景配置派生，
 // 推导规则与旧 layout.js 的常量公式一致（工位桌心 = 座位 z + facing × .75）。
 const officeScene = scenes.office;
-const officeZone = officeScene.zones.find(zone => zone.build === 'office')
-  ?? officeScene.zones.find(zone => zone.id === 'office');
+// schema v1 要求每个 zone 显式声明 build（不再有「缺省回退 scene.build」），
+// 多 builder 场景里由 build 唯一决定具名几何来自哪一块区域。
+const officeZone = officeScene.zones.find(zone => zone.build === 'office');
 if (!officeZone) throw new Error('office 场景缺少 build: office 的主区域');
 
 const areaPolygon = (zone, id) => {
@@ -163,8 +179,8 @@ export const conferenceChairs = meetingSeats.map(({ x, z, facing }) => ({ x, z, 
 
 // ── 天台具名几何 ─────────────────────────────────────────────
 const rooftopScene = scenes.rooftop;
-const rooftopZone = rooftopScene.zones.find(zone => zone.build === 'roof')
-  ?? rooftopScene.zones[0];
+const rooftopZone = rooftopScene.zones.find(zone => zone.build === 'roof');
+if (!rooftopZone) throw new Error('rooftop 场景缺少 build: roof 的区域');
 
 export const rooftopDestinations = rooftopScene.destinations;
 const rooftopTables = furnitureOf(rooftopZone, 'table');

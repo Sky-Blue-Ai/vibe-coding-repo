@@ -10,9 +10,9 @@
   [`config/examples/complete.json`](examples/complete.json)
 - 测试：`npm test`（`test/config.test.js`）
 
-> 本切片只定义并校验数据契约，现有场景代码仍从 `src/layout.js` 读取数据；
-> 数据外置由 S1b 完成。v1 已提前补齐 S1b 外置 office / office-2f / rooftop
-> 所需字段，以及 S3b 导览所需的 `tour.waypoints`，避免外置时被迫升 v2。
+> 正式场景数据已经外置到 `config/scenes/*.json`，由 `src/layout.js` 加载并
+> 校验，builder / 服务端 / 测试都通过它读取。v1 已包含 office / office-2f /
+> rooftop 所需字段，以及 S3b 导览所需的 `tour.waypoints`。
 
 ## 0. 相对首版草稿补齐的字段
 
@@ -24,7 +24,7 @@
 | `zones[].mapFurniture`（小地图家具矩形） | `zones[].mapFurniture[]` |
 | `scenes[].destinations`（一个场景多个命名目的地） | `scenes[].destinations[]` |
 | `scenes[].floorLabel` / `mapTitle`（1F/2F/天台徽标与小地图标题） | 同名字段 |
-| `zones[].build`（office / zones / roof / floor2） | `zones[].build`（可选，缺省回退 `scene.build`） |
+| `zones[].build`（office / zones / roof / floor2） | `zones[].build`（必填，多 builder 场景的显式来源） |
 | 桌子 / 椅子 / 阳伞 / 花盆 / 长椅 / 展架等 | `zones[].furniture[].kind` 扩展白名单 |
 | S3b 导览站点 | `scenes[].tour.waypoints[]` |
 | `defaultYaw` / `fixedPitch` / `eyeHeight` / `followDistance` | `scenes[].camera.follow` |
@@ -210,7 +210,7 @@ if (!result.ok) {
 | `label` | `nonEmptyString` | 是 | 场景展示名。 |
 | `floorLabel` | `nonEmptyString` | 可选 | 楼层徽标，例如 `1F` / `2F` / `天台`。 |
 | `mapTitle` | `nonEmptyString` | 可选 | 小地图标题，例如 `楼层小地图`。 |
-| `spawn` | `point` | 是 | 默认出生点；必须落在本场景至少一个 `zones[].floor` 多边形内（含边线）。 |
+| `spawn` | `point` | 是 | 默认出生点；必须落在本场景至少一个 `zones[].floor` 多边形内（含边线）。若 `destinations[]` 含 `entry`，加载器要求 `spawn` 与 `entry.point` 完全一致。 |
 | `spawnYaw` | `finiteNumber` | 是 | 出生朝向，单位弧度；消费方按需归一化。 |
 | `build` | enum | 是 | 场景默认几何构建器：`office` / `zones` / `roof` / `floor2`。未知值报错。 |
 | `camera` | object | 是 | 相机参数，见 3.5。 |
@@ -273,7 +273,7 @@ S3b 导览路线。阶段 1 只校验结构，不校验可达性或视线；`way
 | --- | --- | --- | --- |
 | `id` | `id` | 是 | 区域 id，在同一场景内唯一。 |
 | `label` | `nonEmptyString` | 是 | 区域展示名。 |
-| `build` | enum | 可选 | 本区域几何构建器：`office` / `zones` / `roof` / `floor2`；缺省回退到 `scene.build`。 |
+| `build` | enum | 是 | 本区域几何构建器：`office` / `zones` / `roof` / `floor2`。必须显式声明；多 builder 场景（如 office 主区域 + zones 附属区域）由它唯一决定具名几何来源，不再按顺序或 `scene.build` 回退。 |
 | `boundary` | enum | 是 | `exterior`（外墙 / 场景边界）或 `interior`（内部子区域）。 |
 | `floor` | `polygon` | 是 | 区域占地多边形，面积 > 0。 |
 | `walls` | array\<wallSegment\> | 是 | 阻挡通行的墙段；可以为空数组。 |
@@ -353,7 +353,7 @@ S3b 导览路线。阶段 1 只校验结构，不校验可达性或视线；`way
 | `label` | `nonEmptyString` | 是 | 交互提示文字。 |
 | `center` | `point` | 是 | 平面中心，用于距离校验。 |
 | `actions` | array\<string\> | 是 | 至少 1 个；取值只能是 `start` 或 `toggle`。`pulse` 只允许 `start`，`state` 只允许 `toggle`。 |
-| `radius` | `finiteNumber` | 可选 | 交互半径，必须 > 0；缺省由消费方决定（当前实现为 2 米）。 |
+| `radius` | `finiteNumber` | 可选 | 交互半径，必须 > 0；缺省由消费方决定（当前实现为 2 米）。客户端 `aim()` 与服务端 `validateInteract()` 读取同一个值；电梯不是 interactable，始终用全局 2 米。 |
 
 ### 3.15 `zones[].map`
 

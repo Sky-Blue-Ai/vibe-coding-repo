@@ -259,6 +259,11 @@ test('invalid fixtures report exact paths (structure, enum and unknown fields)',
       path: 'scenes[0].zones[0].build',
     },
     {
+      label: 'missing zone build',
+      mutate: config => { delete config.scenes[0].zones[0].build; },
+      path: 'scenes[0].zones[0].build',
+    },
+    {
       label: 'unknown area field',
       mutate: config => {
         config.scenes[0].zones[0].areas = [{

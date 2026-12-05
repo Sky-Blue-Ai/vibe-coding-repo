@@ -1,7 +1,9 @@
 import express from 'express';
 import { Server, matchMaker } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
-import { configHash, sceneOrder, schemaVersion } from '../src/layout.js';
+import {
+  buildVersion, configHash, sceneOrder, schemaVersion,
+} from '../src/layout.js';
 import { OfficeRoom } from './office-room.js';
 
 const development = process.argv.includes('--dev');
@@ -18,6 +20,7 @@ const game = new Server({
         ok: true,
         schemaVersion,
         configHash,
+        buildVersion,
         scenes: sceneOrder,
       });
     });

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { bench, benchSeat, conference, deskSeats, desks, floor, meeting, meetingSeats, meetingWalls, planters, workArea } from './layout.js';
+import { interactObjects } from './interact.js';
 import { makeFinishes, registerFinishTextures } from './finishes.js';
 import { createCoffeeCycle, createProjectorToggle, createWaterCycle } from './props.js';
 import { mergeStaticMeshes } from './merge.js';
@@ -394,9 +395,9 @@ function meetingDetails(parent, rugMap) {
 
 // Local (session-only) interactables. Each returns a group to raycast plus the
 // animation/state handles the render loop drives.
-function coffeeMachine(parent) {
+function coffeeMachine(parent, [x, z]) {
   const group = new THREE.Group();
-  group.position.set(3.9, 0, 5.58);
+  group.position.set(x, 0, z);
   parent.add(group);
   box(group, surfaces.wood, 0, .425, 0, 1.02, .85, .4, true);
   box(group, surfaces.trim, 0, .865, 0, 1.06, .04, .44, true);
@@ -450,9 +451,9 @@ function coffeeMachine(parent) {
   };
 }
 
-function waterDispenser(parent) {
+function waterDispenser(parent, [x, z]) {
   const group = new THREE.Group();
-  group.position.set(-2.7, 0, 5.6);
+  group.position.set(x, 0, z);
   parent.add(group);
   box(group, surfaces.white, 0, .53, 0, .42, 1.06, .4, true);
   box(group, surfaces.trim, 0, 1.07, 0, .46, .045, .44, true);
@@ -490,9 +491,9 @@ function waterDispenser(parent) {
   return { group, start, update, get active() { return cycle.active; } };
 }
 
-function wallSwitch(parent) {
+function wallSwitch(parent, [x, z]) {
   const group = new THREE.Group();
-  group.position.set(4.5, 1.28, 5.79);
+  group.position.set(x, 1.28, z);
   parent.add(group);
   box(group, surfaces.white, 0, 0, 0, .14, .2, .026, true);
   const rocker = box(group, surfaces.chrome, 0, 0, -.02, .06, .105, .018, true);
@@ -528,9 +529,9 @@ function elevatorHall(parent) {
   return { group };
 }
 
-function projectorScreen(parent) {
+function projectorScreen(parent, [x, z]) {
   const group = new THREE.Group();
-  group.position.set(-2.23, 0, -2.95);
+  group.position.set(x, 0, z);
   group.rotation.y = -Math.PI / 2;
   parent.add(group);
   box(group, surfaces.frame, 0, 2.63, 0, 1.92, .075, .1, true);
@@ -870,10 +871,17 @@ export function buildOffice(scene) {
     interactables.push(feature.group);
     return feature;
   }
-  const coffee = interactive(coffeeMachine(scene), 'coffee');
-  const water = interactive(waterDispenser(scene), 'water');
-  const projector = interactive(projectorScreen(scene), 'screen');
-  const lightSwitch = interactive(wallSwitch(scene), 'lights');
+  // 位置唯一来源是 config/scenes/office.json 的 interactables[].center；
+  // builder 只负责长什么样，不再维护第二份坐标。
+  const centerOf = id => {
+    const object = interactObjects[id];
+    if (!object) throw new Error(`office 场景缺少互动物件 ${id} 的配置`);
+    return object.center;
+  };
+  const coffee = interactive(coffeeMachine(scene, centerOf('coffee')), 'coffee');
+  const water = interactive(waterDispenser(scene, centerOf('water')), 'water');
+  const projector = interactive(projectorScreen(scene, centerOf('screen')), 'screen');
+  const lightSwitch = interactive(wallSwitch(scene, centerOf('lights')), 'lights');
   const elevator = interactive(elevatorHall(scene), 'elevator');
   const features = {
     coffee, water, projector, elevator,
