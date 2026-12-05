@@ -259,30 +259,38 @@ async function main() {
       2000);
     report.initiatorPulse = { coffeeActive: ownPulse.coffeeActive, heardBroadcast: true };
 
-    // 2. 投影幕（持久状态）。
+    // 2. 投影幕（持久状态）。直接断言泛化状态表的 interact.screen，
+    //    不再只依赖 deprecated 的 screenLowered 别名。
     await standAt(a, [-2.53, -2.95]);
-    report.latencies.screen = await trigger('screen', debug => debug.screenLowered === true);
+    report.latencies.screen = await trigger('screen',
+      debug => debug.screenLowered === true && debug.interact.screen === true);
 
     // 3. 灯（持久状态）。
     await standAt(a, [4.7, 5.4]);
-    report.latencies.lights = await trigger('lights', debug => debug.lightsOn === false);
+    report.latencies.lights = await trigger('lights',
+      debug => debug.lightsOn === false && debug.interact.lights === false);
 
     // 4. 距离外：A 传送到入口后按灯。A 本地先乐观打开，服务端拒绝后应回滚；
     //    B 的灯必须保持关闭。
     await standAt(a, [7.9, 3.4]);
     const before = await debugOf(a);
-    if (before.lightsOn !== false) throw new Error('expected lights off before far interaction');
+    if (before.lightsOn !== false || before.interact.lights !== false) {
+      throw new Error('expected lights off before far interaction');
+    }
     const started = performance.now();
     await a.evaluate(`window.__f11Debug?.interact('lights')`);
-    const reverted = await waitDebug(a, debug => debug.lightsOn === false, 2000);
+    const reverted = await waitDebug(a,
+      debug => debug.lightsOn === false && debug.interact.lights === false, 2000);
     report.farRejection = {
       ms: Math.round((performance.now() - started) * 10) / 10,
-      rolledBackTo: reverted.lightsOn,
+      rolledBackTo: reverted.interact.lights,
     };
     await sleep(350);
     const bAfter = await debugOf(b);
-    report.farRejection.bLightsOn = bAfter.lightsOn;
-    if (bAfter.lightsOn !== false) throw new Error('far interaction changed B');
+    report.farRejection.bLightsOn = bAfter.interact.lights;
+    if (bAfter.lightsOn !== false || bAfter.interact.lights !== false) {
+      throw new Error('far interaction changed B');
+    }
 
     // 5. 刷新 A：状态必须从服务端快照恢复。
     const loaded = new Promise(resolve => a.cdp.on('Page.loadEventFired', resolve));
@@ -293,7 +301,7 @@ async function main() {
     await waitFor(() => a.evaluate(`document.querySelector('#room-status').textContent.includes('人在线')`), 15000);
     const refreshed = await waitDebug(a,
       debug => debug.lightsOn === false && debug.screenLowered === true
-        && debug.interact.lightsOn === false && debug.interact.screenLowered === true, 5000);
+        && debug.interact.lights === false && debug.interact.screen === true, 5000);
     report.refresh = {
       lightsOn: refreshed.lightsOn,
       screenLowered: refreshed.screenLowered,
@@ -338,16 +346,23 @@ async function main() {
     pages.push(solo);
     await standAt(solo, [-2.53, -2.95]);
     await solo.evaluate(`window.__f11Debug?.interact('screen')`);
-    await waitDebug(solo, debug => debug.screenLowered === true && debug.interact.screenLowered === true);
+    await waitDebug(solo, debug => debug.screenLowered === true && debug.interact.screen === true);
     await standAt(solo, [4.7, 5.4]);
     await solo.evaluate(`window.__f11Debug?.interact('lights')`);
-    await waitDebug(solo, debug => debug.lightsOn === false && debug.interact.lightsOn === false);
+    await waitDebug(solo, debug => debug.lightsOn === false && debug.interact.lights === false);
 
     await solo.evaluate(`window.__f11Debug?.switchScene('rooftop')`);
+    // 天台没有 state 物件：状态表与派生别名都应为空，不能凭空出现
+    // lightsOn:true / screenLowered:false 这种「看起来有状态」的字段。
+    const soloRoof = await waitDebug(solo,
+      debug => debug.sceneId === 'rooftop' && !debug.sceneSwitching, 2000);
+    if (Object.keys(soloRoof.interact).length) {
+      throw new Error(`rooftop interact state should be empty, got ${JSON.stringify(soloRoof.interact)}`);
+    }
     await solo.evaluate(`window.__f11Debug?.switchScene('office')`);
     const restored = await waitDebug(solo,
       debug => debug.screenLowered === true && debug.lightsOn === false
-        && debug.interact.screenLowered === true && debug.interact.lightsOn === false, 2000);
+        && debug.interact.screen === true && debug.interact.lights === false, 2000);
     report.sceneSwitch.restored = {
       screenLowered: restored.screenLowered,
       lightsOn: restored.lightsOn,
@@ -357,7 +372,7 @@ async function main() {
     await standAt(solo, [-2.53, -2.95]);
     await solo.evaluate(`window.__f11Debug?.interact('screen')`);
     const firstClick = await waitDebug(solo,
-      debug => debug.screenLowered === false && debug.interact.screenLowered === false, 2000);
+      debug => debug.screenLowered === false && debug.interact.screen === false, 2000);
     report.sceneSwitch.firstClick = {
       screenLowered: firstClick.screenLowered,
       interact: firstClick.interact,

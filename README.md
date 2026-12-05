@@ -195,7 +195,9 @@ node scripts/headless-multi-scene.mjs --port 5216 --report /tmp/c3.json --screen
 `config/scenes/*.json` 的数据）做键排序 + FNV-1a 64 位稳定哈希得到的 16 位
 十六进制指纹；`buildVersion` 取 `package.json` 的 `version`，覆盖 builder /
 导航 / 互动映射等**代码**。部署新代码时递增 version，哈希和代码版本一起决定
-客户端能否加入：
+客户端能否加入。**wire 结构变更（Colyseus schema / 互动报文形状，例如 S1c 的
+`objects` map）即使配置 JSON 没变也必须 bump `buildVersion`**，否则旧版本号会
+通过闸门、却因读不到新字段而静默失同步：
 
 - 服务端持有 `configHash` / `buildVersion` 时，join **必须携带两者**。缺失返回
   `config-hash-required` / `build-version-required`；不一致返回
@@ -245,8 +247,15 @@ node scripts/headless-multi-scene.mjs --port 5216 --report /tmp/c3.json --screen
   `invalid-action` 拒绝。
 - 配置：新增展位 / 开关只需加 `interactables[]`（`kind: "state"` 可选
   `initial`），不用改 Colyseus schema 或服务端白名单。
-- 兼容：调试命名空间保留 `lightsOn` / `screenLowered` 派生别名，现有 headless
-  脚本与宿主断言不需要重写；`state` 事件负载与 schema 快照本身用泛化状态表。
+- 合并：`mergeInteractState` 只接受当前场景配置声明过的键（防止伪造消息 / 旧客户端
+  写入未知物件）；新增 state 物件必须**两端同时升级** config + 代码，旧客户端会静默
+  忽略未知键，不报错但也不会显示该物件的状态。
+- 兼容：调试命名空间保留 `lightsOn` / `screenLowered` 派生别名（**deprecated**），但只在
+  场景真的声明了 `lights` / `screen` 键时输出——天台状态表为空，不再凭空派生
+  `lightsOn:true` / `screenLowered:false`。headless 脚本已开始直接断言
+  `interact.lights` / `interact.screen`；别名待脚本迁移完成后删除。
+- wire 结构（Colyseus schema / `interact` 报文形状）变更时，即使配置 JSON 没变也必须
+  bump `buildVersion`，否则旧 buildVersion 可能通过版本闸门却读不到新字段。
 > `tour` / `theme` 等字段已经写入 JSON 并通过校验，但当前 UI 尚未消费。
 
 ### 测试
@@ -310,6 +319,9 @@ GitHub Pages + GitHub Actions：
 - 触发：push 到 `main` 或手动 `workflow_dispatch`
 - 流程：`f11-office npm ci && npm test → build:site 校验产物 → 根 npm ci && npm run build → 部署 dist/`
 - 每次发布对应一条 commit，出问题可回退（revert 即回滚站点）
+- **wire 结构变更必须 bump `buildVersion`**：Colyseus schema / 互动报文形状改动时，递增
+  `projects/f11-office/package.json` 的 version 并重新构建静态产物；`/health.buildVersion`
+  会跟随，避免「新配置 + 旧 buildVersion」通过版本闸门却读不到新字段。
 
 ## 安全须知
 

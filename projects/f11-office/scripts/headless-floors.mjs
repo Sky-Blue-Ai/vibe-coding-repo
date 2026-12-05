@@ -404,10 +404,14 @@ async function main() {
     await b.evaluate(`window.__f11Debug?.teleport(-1.6, -1.4)`);
     await sleep(120);
     await b.evaluate(`window.__f11Debug?.interact('lights')`);
-    const bLight = await waitDebug(b, d => d.interactStates['office-2f'].lightsOn === false);
-    const aLight = await waitDebug(a, d => d.interactStates['office-2f'].lightsOn === false);
-    assert(bLight.interact.lightsOn === false, 'B 2F lights should be off');
-    assert(aLight.interactStates.office.lightsOn === true, 'A 1F light cache must stay on');
+    const bLight = await waitDebug(b, d => d.interactStates['office-2f'].lights === false);
+    const aLight = await waitDebug(a, d => d.interactStates['office-2f'].lights === false);
+    // 直接读泛化状态表：2F 只声明 lights，不应出现 screen 键或旧别名。
+    assert(bLight.interact.lights === false, 'B 2F lights should be off');
+    assert(bLight.interact.screen === undefined, '2F must not expose a screen state');
+    assert(bLight.interactStates['office-2f'].screenLowered === undefined,
+      '2F must not fabricate a screenLowered alias');
+    assert(aLight.interactStates.office.lights === true, 'A 1F light cache must stay on');
     report.floor2.lights = { floor2: bLight.interactStates['office-2f'], office: aLight.interactStates.office };
 
     // A 乘 2F 电梯下行：回到 1F，B 留在 2F；两人互不可见。

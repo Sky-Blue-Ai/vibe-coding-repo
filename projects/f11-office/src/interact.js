@@ -100,8 +100,13 @@ export function nextInteractState(state, objectId) {
   return { ...state, [objectId]: !state[objectId] };
 }
 
-// 只合并当前场景声明过的 state 物件；服务端广播里多出来的键一律忽略，
+// 只合并当前场景配置声明过的 state 物件；服务端广播里多出来的键一律忽略，
 // 防止旧客户端 / 伪造消息把未知物件写进本地状态表。
+//
+// 兼容性约定：新增 state 物件必须同时升级两端——配置（interactables[] 的
+// kind=state / initial）与代码（客户端视觉注册、服务端交互逻辑）。旧客户端的
+// defaultInteractStateFor 里没有这个键，会静默忽略它（不报错、不写入）；
+// 因此不能指望只发布其中一端就能让新物件在所有客户端生效。
 export function mergeInteractState(previous, state, sceneId = 'office') {
   if (!state || typeof state !== 'object') return previous;
   const known = defaultInteractStateFor(sceneId);

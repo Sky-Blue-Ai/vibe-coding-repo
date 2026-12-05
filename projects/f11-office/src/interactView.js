@@ -2,8 +2,10 @@
 // main.js 传入真实的 lighting / features；单测传入记录调用的假对象。
 //
 // 状态表按 objectId 保存（与配置 zones[].interactables 一致）；视觉映射只
-// 关心有专门动画的物件（灯 / 投影幕），未来展位若要新增动画，在这里登记即可，
-// 未登记的状态物件仍然会被正确保存，只是没有额外视觉。
+// 关心有专门动画的物件（灯 / 投影幕）。stateVisuals 是状态物件动画的**唯一
+// 注册点**：新增 state 物件需要动画时，只在下面的 stateVisuals 里按 objectId
+// 登记即可；未登记的状态物件仍然会被正确保存与同步，只是没有额外视觉，也不会
+// 抛错。
 //
 // 关键约定：
 // - setLights / setLowered 必须是幂等 setter；相同状态重复设置不会重复播放动画；
@@ -47,6 +49,18 @@ export function syncSceneInteractState(state, visuals = {}) {
   for (const [objectId, value] of Object.entries(state)) {
     if (typeof value === 'boolean') stateVisuals[objectId]?.(value, { ...visuals, immediate: true });
   }
+}
+
+// 调试投影：状态表 + 旧版 lightsOn / screenLowered 派生别名（deprecated）。
+// 别名只在对应 state 键真的存在时输出：天台没有 state 物件，返回的就是空表
+// `{}`，而不是凭空造出 lightsOn:true / screenLowered:false 两个看起来像
+// 「实际状态」的字段。新代码请直接读 lights / screen；旧 headless 脚本迁移完
+// 后删除本函数与调用点。
+export function debugInteractState(state) {
+  const debug = { ...(state ?? {}) };
+  if (typeof debug.lights === 'boolean') debug.lightsOn = debug.lights;
+  if (typeof debug.screen === 'boolean') debug.screenLowered = debug.screen;
+  return debug;
 }
 
 // 点击后的本地立即表现。在线 pulse 只等服务端广播（发起者也会收到），

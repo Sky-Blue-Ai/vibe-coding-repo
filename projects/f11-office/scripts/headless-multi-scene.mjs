@@ -224,8 +224,10 @@ async function clickScene(page, id) {
     const zone = document.querySelector('#go-reception');
     let interactBlocked = null, goToBlocked = null;
     if (debug.sceneSwitching) {
-      const lights = debug.interact.lightsOn;
-      interactBlocked = window.__f11Debug?.interact('lights').lightsOn === lights;
+      // 直接比较泛化状态表里的 lights；天台没有该键时两边都是 undefined，
+      // 仍然能验证「互动入口被切换窗口门控」。
+      const lights = debug.interact.lights;
+      interactBlocked = window.__f11Debug?.interact('lights').lights === lights;
       goToBlocked = window.__f11Debug?.goTo(debug.position[0], debug.position[1]) === false;
     }
     return {
@@ -292,11 +294,12 @@ async function main() {
     await sleep(120);
     await a.evaluate(`window.__f11Debug?.interact('lights')`);
     const aLightsOff = await waitDebug(a,
-      d => d.interactStates.office.lightsOn === false && d.interact.lightsOn === false);
+      d => d.interactStates.office.lights === false && d.interact.lights === false);
     const bRooftopUntouched = await debugOf(b);
     assert(bRooftopUntouched.sceneId === 'rooftop', 'B must stay in rooftop');
-    assert(bRooftopUntouched.interactStates.rooftop.lightsOn === true,
-      'office light change must not touch rooftop state');
+    // 天台没有 state 物件：不产生 lights 键，也不伪造 lightsOn 别名。
+    assert(Object.keys(bRooftopUntouched.interactStates.rooftop).length === 0,
+      'office light change must not create rooftop state');
     report.sceneStates.officeLightsOff = aLightsOff.interactStates;
     report.sceneStates.rooftopWhileAOff = bRooftopUntouched.interactStates;
 
@@ -307,8 +310,9 @@ async function main() {
     assert(report.loading.aToRooftop.interactBlocked === true, 'A interact must be gated while switching');
     assert(report.loading.aToRooftop.goToBlocked === true, 'A pathfinding input must be gated while switching');
     const aRoof = await waitDebug(a, d => d.sceneId === 'rooftop' && !d.sceneSwitching && d.peers === 1, 10000);
-    assert(aRoof.interact.lightsOn === true, 'rooftop lights must stay on despite office lights off');
-    assert(aRoof.interactStates.office.lightsOn === false, 'office cache must remain off');
+    // 天台没有 state 物件：状态表为空，不因办公室关灯而派生任何状态。
+    assert(Object.keys(aRoof.interact).length === 0, 'rooftop has no state objects');
+    assert(aRoof.interactStates.office.lights === false, 'office cache must remain off');
     const bSeesA = await waitDebug(b, d => d.peers === 1, 10000);
     report.online.reunited = { a: aRoof, b: bSeesA };
 
@@ -326,8 +330,8 @@ async function main() {
     assert(report.loading.bToOffice.goToBlocked === true, 'B path input must stay gated while switching back');
     const bBackOffice = await waitDebug(b,
       d => d.sceneId === 'office' && !d.sceneSwitching && d.peers === 0, 10000);
-    const bOfficeState = await waitDebug(b, d => d.interactStates.office.lightsOn === false, 5000);
-    assert(bBackOffice.interact.lightsOn === false, 'B must restore the authoritative office lights');
+    const bOfficeState = await waitDebug(b, d => d.interactStates.office.lights === false, 5000);
+    assert(bBackOffice.interact.lights === false, 'B must restore the authoritative office lights');
     const aAloneAgain = await waitDebug(a, d => d.peers === 0, 10000);
     report.online.backToOffice = {
       debug: bBackOffice,

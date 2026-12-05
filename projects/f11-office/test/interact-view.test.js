@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultInteractStateFor } from '../src/interact.js';
 import {
-  applyInteractState, localInteractResponse, syncSceneInteractState,
+  applyInteractState, debugInteractState, localInteractResponse, syncSceneInteractState,
 } from '../src/interactView.js';
 
 // B4 修复：灯 / 投影幕的视觉应用是纯逻辑，与 three / DOM 无关。
@@ -74,6 +74,31 @@ test('loadScene restore is unconditional and snaps the projector immediately', (
   calls.length = 0;
   syncSceneInteractState({}, { lighting, features });
   assert.deepEqual(calls, []);
+});
+
+test('unknown state objects update the table without a visual or throwing', () => {
+  const { calls, lighting, features } = recorder();
+  // 配置里新增了 state 物件、但还没有注册动画（stateVisuals 里没有）：
+  // 状态仍然保存并参与同步 / 回滚，只是没有额外视觉。
+  const previous = { lights: true, screen: false, exhibit: false };
+  const next = applyInteractState(previous, { exhibit: true }, { lighting, features });
+  assert.deepEqual(next, { lights: true, screen: false, exhibit: true });
+  assert.deepEqual(calls, []);
+
+  calls.length = 0;
+  assert.doesNotThrow(() => syncSceneInteractState({ exhibit: true }, { lighting, features }));
+  assert.deepEqual(calls, []);
+});
+
+test('debug aliases only exist when the corresponding state key is declared', () => {
+  // 办公室 / 2F：有 lights / screen 才输出旧别名。
+  assert.deepEqual(debugInteractState({ lights: false, screen: true }), {
+    lights: false, screen: true, lightsOn: false, screenLowered: true,
+  });
+  assert.deepEqual(debugInteractState({ lights: true }), { lights: true, lightsOn: true });
+  // 天台没有 state 物件：空表就是空表，不凭空派生「默认状态」别名。
+  assert.deepEqual(debugInteractState({}), {});
+  assert.deepEqual(debugInteractState(undefined), {});
 });
 
 test('online pulses are not played optimistically; offline they are', () => {

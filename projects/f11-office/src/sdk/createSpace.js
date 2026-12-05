@@ -14,7 +14,8 @@ import {
   mergeInteractState, nextInteractState,
 } from '../interact.js';
 import {
-  applyInteractState as applyInteractView, localInteractResponse, syncSceneInteractState,
+  applyInteractState as applyInteractView, debugInteractState, localInteractResponse,
+  syncSceneInteractState,
 } from '../interactView.js';
 import { periodName } from '../props.js';
 import { addEveningLight } from '../finishes.js';
@@ -699,16 +700,13 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     sceneInteractStates[sceneId] = interactState;
   }
 
-  // DEV 调试用投影：状态表 + 旧版 lightsOn / screenLowered 别名。
-  // 现有 headless 脚本按旧字段断言，保留别名可避免为了内部结构升级重写脚本；
-  // 状态表本身仍是唯一的权威数据。
+  // DEV 调试用投影：状态表 + 旧版 lightsOn / screenLowered 别名（deprecated）。
+  // 别名只在场景配置真的声明了 lights / screen 时输出；天台没有 state 物件，
+  // 投影结果就是空表 `{}`，不会用默认值假装成「实际状态」。状态表本身仍是
+  // 唯一权威数据，新脚本应直接读 interact.lights / interact.screen。
   function interactStateForDebug(scene) {
     const state = sceneInteractStates[scene] ?? defaultInteractStateFor(scene);
-    return {
-      ...state,
-      lightsOn: typeof state.lights === 'boolean' ? state.lights : true,
-      screenLowered: state.screen === true,
-    };
+    return debugInteractState(state);
   }
 
   function interactNotice(id) {
