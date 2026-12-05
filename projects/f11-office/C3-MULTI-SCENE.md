@@ -3,9 +3,10 @@
 同一 Colyseus 房间 `office` 内按 `sceneId` 隔离玩家：同场景互见、可坐下、互动同步；
 跨场景互不可见，坐标 / 座位 / 互动状态互不串。单机模式仍完全本地切换。
 
-> C4 追加：`sceneOrder` 现在是 `['office', 'office-2f', 'rooftop']`，2F 场景与电梯
-> 完全复用本文的 `switch-scene` 协议（含冷却与出生点校验），服务端不需要新消息。
-> 楼层数据 / 电梯客户端逻辑见 [C4-FLOORS.md](./C4-FLOORS.md)。
+> C4 追加：`sceneOrder` 现在是 `['office', 'office-2f', 'rooftop', 'showroom']`，
+> 2F / 天台 / 展厅都完全复用本文的 `switch-scene` 协议（含冷却与出生点校验），
+> 服务端不需要新消息。楼层数据 / 电梯客户端逻辑见 [C4-FLOORS.md](./C4-FLOORS.md)，
+> S3b 展厅配置见 [README 的「新增空间」](../../README.md#s1b场景配置外置与配置哈希)。
 
 ## 改动文件
 

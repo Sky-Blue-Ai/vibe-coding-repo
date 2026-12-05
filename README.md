@@ -38,7 +38,7 @@
 │   ├── projects.json           # 项目实战卡片
 │   └── prompts.json            # Prompt 模板
 ├── projects/f11-office/        # 第一个接入项目的源码与 Colyseus 服务端
-│   ├── config/scenes/          # 场景数据（v1 JSON）：office / office-2f / rooftop
+│   ├── config/scenes/          # 场景数据（v1 JSON）：office / office-2f / rooftop / showroom
 │   ├── config/schema.md        # 空间配置 schema v1 契约与校验说明
 │   ├── src/                    # Three.js 场景、导航、多人联机客户端
 │   │   ├── layout.js           # 配置加载器 / 门面：校验 JSON 并派生旧具名导出
@@ -124,11 +124,11 @@ docker compose up -d --build
 
 环境变量：`PORT`（默认 3000）、`OFFICE_HOST`（默认 0.0.0.0）、`ALLOW_TELEPORT`（默认关闭；设为 `1` 时联机 SDK 的 `teleport()` 才可用，服务端仍校验目标可走）。静态托管 + 独立 WS 服务、HTTPS / `wss://`、CORS 边界与故障排查见 [`projects/f11-office/DEPLOY.md`](projects/f11-office/DEPLOY.md)。
 
-场景右下角的「去接待区」「去茶水间」是两个区域快捷按钮：点击后复用 A* 寻路把角色带到对应区域中心。
+右上角的区域快捷入口由当前场景的 `destinations` 动态生成（例如办公室的「去接待区 / 去茶水间」，展厅的「去 A 展位 / B 展位 / C 展位」）：点击后复用 A* 寻路把角色带到对应区域中心。导览条固定在左下时间面板上方，显示当前场景 `tour.waypoints` 的站点进度，「上一站 / 下一站」复用同一套寻路；移动端沿左侧堆叠，不遮挡右侧场景按钮、小地图或时间面板。
 
-### 场景切换：办公室 / 2F / 天台
+### 场景切换：办公室 / 2F / 天台 / 展厅
 
-右上角的「办公室」「2F」「天台」按钮用于在 1F 办公室、二层办公室与「天台 / 露台」之间切换。三者各自拥有独立的布局、碰撞网格、座位、小地图包围盒与出生点；切换时会重建当前场景的几何体、寻路网格、座位与小地图。**切换会把角色重置到目标场景的出生点，不保留切换前的位置**（三个场景是独立坐标空间，不做坐标映射）。天台有露台餐桌、遮阳伞、长椅、花箱、女儿墙栏杆与远景城市；2F 有水磨石大厅、玻璃会议室、休息区、茶水间与整面城市窗；昼夜滑块/预设同样生效。
+右上角的场景按钮完全由 `sceneOrder`（配置登记顺序）动态生成，当前是「办公室」「办公室 2F」「天台」「展厅」。四个场景各自拥有独立的布局、碰撞网格、座位、小地图包围盒与出生点；切换时会重建当前场景的几何体、寻路网格、座位与小地图。**切换会把角色重置到目标场景的出生点，不保留切换前的位置**（各场景是独立坐标空间，不做坐标映射）。天台有露台餐桌、遮阳伞、长椅、花箱、女儿墙栏杆与远景城市；2F 有水磨石大厅、玻璃会议室、休息区、茶水间与整面城市窗；展厅是 S3b 的纯 JSON 空间：4 个程序化展位（背板 / 台面 / 海报 / 聚光灯 / 展位座椅）、4 个聚光灯开关、4 个导览站点，品牌名与主色来自 `showroom.json` 的 `space.theme`。昼夜滑块/预设同样生效。
 
 场景切换使用资源清单释放 GPU 资源：每次构建动态创建的角色、标签、城市实例与实例化 buffer 在离开场景时释放；办公室的 13 张 CanvasTexture（石材/木纹/织物/屏幕/地毯/挂画/软木板/挂钟）与地签纹理只创建一次并缓存，切换时不释放，因此切回办公室不会重新绘制或重传这些纹理。开发环境可运行 `npm run test:leak`（需要本机 Chrome）在真实 WebGL 上切换 5 次，断言存活纹理与 GL buffer 数不增长。
 
@@ -168,12 +168,13 @@ node scripts/headless-multi-scene.mjs --port 5216 --report /tmp/c3.json --screen
 
 ### S1b：场景配置外置与配置哈希
 
-三个场景的区域 / 碰撞 / 座位 / 家具 / 互动物件 / 目的地 / 相机 / 小地图数据已经
+各场景的区域 / 碰撞 / 座位 / 家具 / 互动物件 / 目的地 / 相机 / 小地图数据已经
 从 `src/layout.js` 搬到 `config/scenes/`：
 
 - `config/scenes/office.json`：1F（走廊主区域 + 接待区 + 茶水间）
 - `config/scenes/office-2f.json`：2F（共享大厅 + 会议室 + 休息区 + 茶水间）
 - `config/scenes/rooftop.json`：天台（甲板 + 观景 / 餐桌 / 入口定位区域）
+- `config/scenes/showroom.json`：展厅（4 个展位 + 导览 + 聚光灯互动，`build: 'zones'`）
 
 每份都是完整的 schema v1 空间配置（`schemaVersion: 1`），字段契约见
 `config/schema.md`，加载时用 `src/config/validator.js` 校验；非法配置会在
@@ -185,11 +186,21 @@ node scripts/headless-multi-scene.mjs --port 5216 --report /tmp/c3.json --screen
 `zones[].interactables` 派生，`validateInteract` / 限流器等纯函数保持不变；
 `nextInteractState` 在 S1c 泛化为按 `objectId` toggle。
 
-**新增纯数据场景**：在 `config/scenes/` 加一份通过 v1 校验的 JSON，把文件登记到
-`src/layout.js` 的 `sceneSources`（顺序即 `sceneOrder`），并让场景 / 区域用
-`build: 'office' | 'floor2' | 'roof' | 'zones'` 指向现有几何构建器。
-导航、服务端场景白名单与出生点/座位/互动状态会按 `sceneOrder` 自动生成；
-如果新场景需要新的几何构建器，才需要改 `src/main.js` 的 builder 分发。
+**新增空间 = 加 JSON + 登记 + 重建**：
+
+1. 在 `config/scenes/` 新建一份通过 v1 校验的 JSON（或复制 `showroom.json` 改数据）；
+2. 在 `src/layout.js` 的 `sceneSources` 加一行 import / 登记（顺序即 `sceneOrder`）；
+3. `npm test && npm run build:site`，提交更新后的 `public/projects/f11-office/` 产物。
+
+导航、服务端场景白名单、出生点 / 座位 / 互动状态、场景按钮与区域快捷入口都会
+按 `sceneOrder` / `destinations` 自动生成。场景几何由 JSON 的
+`build: 'office' | 'floor2' | 'roof' | 'zones'` 唯一决定；`build: 'zones'` 的
+场景（如展厅）完全由 S3a 家具注册表 + `interactables` 驱动，**不需要改任何场景
+代码**。只有需要全新几何构建器时才改 `src/sdk/createSpace.js` 的分发分支。
+
+S3b 起每个场景 JSON 还可以带自己的 `space.theme`：切换场景时状态栏品牌名、
+logo 文字与 `--f11-accent` 等 token 会同步切换（运行期 `setTheme()` 的局部
+覆盖会继续叠加在场景主题之上），因此「换配置 = 新空间」也包含品牌观感。
 
 **configHash + buildVersion**：`configHash` 是加载器对合并后的配置（只覆盖
 `config/scenes/*.json` 的数据）做键排序 + FNV-1a 64 位稳定哈希得到的 16 位
@@ -219,7 +230,7 @@ wire 结构，不需要 bump version；这类改动只需重新构建并部署�
 | 内容 | 来源 | 说明 |
 | --- | --- | --- |
 | 区域、碰撞、座位、家具、目的地、相机、`spawn` / `spawnYaw` | `config/scenes/*.json` | 新增纯数据场景只需加 JSON + 登记到 `sceneSources`。 |
-| `space` 元数据（`id` / `label` / `defaultScene` / `theme`） | 配置 | 合并时只取第一份（office）的 `space`；多份必须兼容。 |
+| `space` 元数据（`id` / `label` / `defaultScene` / `theme`） | 配置 | 合并空间仍取第一份（office）；每个场景自己的 `space.theme` 在切换时生效（S3b）。 |
 | `zones[].build` | 配置 | **必填**；多 builder 场景由它唯一决定具名几何来源，无缺省回退。 |
 | `interactable.center` | 配置 | 距离校验与 builder 摆放的唯一来源：`office.js` / `floor2.js` 从配置 center 建组。 |
 | `interactable.radius` | 配置（可选） | 缺省 2m；客户端 `aim()` 与服务端 `validateInteract()` 共用。电梯例外，固定 2m。 |

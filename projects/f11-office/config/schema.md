@@ -602,3 +602,25 @@ npm test
 - 合法配置校验后输入对象不被修改；`complete.json` 覆盖 S1b 所需字段。
 
 新增字段或枚举值时，请同时更新：本文档、`validator.js`、两个示例与测试。
+## 8. 新增空间 = 加 JSON + 登记 + 重建
+
+一个「空间」可以是整栋楼，也可以是一间展厅。新增空间的完整流程：
+
+1. **加 JSON**：在 `config/scenes/` 新建一份通过 v1 校验的配置；也可以复制
+   [`showroom.json`](scenes/showroom.json)（S3b 展厅：4 个展位、导览、
+   聚光灯互动、独立品牌主题）后改数据。
+2. **登记**：在 `src/layout.js` 的 `sceneSources` 加 import 与一行登记。
+   登记顺序即 `sceneOrder`，场景按钮、导航、服务端场景白名单、出生点 /
+   座位 / 互动状态都会按它自动生成。
+3. **重建**：`npm test && npm run build:site`，并提交更新后的
+   `public/projects/f11-office/` 预构建产物。
+
+几何来源由场景 / 区域的 `build` 决定。使用 `build: 'zones'` 时，背板、台面、
+海报、聚光灯（`booth` / `poster` / `kiosk` / `counter` / `lamp` 等 S3a 家具
+`kind`）、座位与互动物件全部来自 JSON，**不需要写场景代码**。只有需要全新
+几何构建器时才需要改 `src/sdk/createSpace.js` 的 `build` 分发。
+
+场景级 `destinations` 会生成右上角的区域快捷入口（按距出生点由近到远，
+最多 3 个）；`tour.waypoints` 会生成左下角导览条（「上一站 / 下一站」）。
+多个场景 JSON 合并时 `space` 元数据仍取第一份，但每个场景自己的
+`space.theme` 会在切换场景时生效（品牌名 / logo 文字 / accent）。

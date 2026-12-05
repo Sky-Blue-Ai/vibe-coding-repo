@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
-  destinations, elevators, isSceneId, sceneOrder, scenes, seatApproaches, seatsIn,
-  spaceConfig, zoneLabelAtFor,
+  elevators, isSceneId, sceneOrder, scenes, sceneThemes, seatApproaches, seatsIn,
+  spaceConfig, tourWaypointsOf, zoneLabelAtFor,
 } from '../layout.js';
 import { sceneNavigations } from '../navigation.js';
 import { buildAvatar, buildOffice, officeShared, poseAvatar } from '../office.js';
@@ -42,18 +42,13 @@ const UI_TEMPLATE = `
     <div class="location" role="status"><span class="location-dot"></span><span id="location">走廊入口</span></div>
     <div id="room-status" class="room-status" role="status">连接多人房间…</div>
   </div>
-  <div class="camera-tools" aria-label="视图控制">
-    <button id="view-mode" type="button">全景视角</button>
-    <button id="reset-camera" type="button">重置视角</button>
-  </div>
-  <div class="zone-tools" aria-label="区域快捷入口">
-    <button id="go-reception" type="button">去接待区</button>
-    <button id="go-pantry" type="button">去茶水间</button>
-  </div>
-  <div class="scene-tools" aria-label="场景切换">
-    <button id="scene-office" type="button" aria-pressed="true">办公室</button>
-    <button id="scene-office-2f" type="button" aria-pressed="false">2F</button>
-    <button id="scene-rooftop" type="button" aria-pressed="false">天台</button>
+  <div class="side-tools">
+    <div class="camera-tools" aria-label="视图控制">
+      <button id="view-mode" type="button">全景视角</button>
+      <button id="reset-camera" type="button">重置视角</button>
+    </div>
+    <div id="scene-tools" class="scene-tools" aria-label="场景切换"></div>
+    <div id="zone-tools" class="zone-tools" aria-label="区域快捷入口"></div>
   </div>
   <p id="scene-notice" class="scene-notice" role="status" hidden></p>
   <p id="elevator-hint" class="elevator-hint" role="status" hidden></p>
@@ -127,16 +122,25 @@ export function createSpace(container, options = {}) {
   const roomStatus = byId('room-status');
   const reset = byId('reset-camera');
   const viewMode = byId('view-mode');
-  // 区域快捷入口复用现有 A*：只把目的地中心点交给 goTo。
-  const zoneJumps = [
-    [byId('go-reception'), destinations.reception],
-    [byId('go-pantry'), destinations.pantry],
-  ];
-  // 按钮仍由 index.html 提供静态标记（无 JS 时可见），引用按 sceneOrder 生成；
-  // 新增场景只要在 index.html 补一个 id="scene-<id>" 的按钮，无需改这里。
-  const sceneButtons = Object.fromEntries(
-    sceneOrder.map(id => [id, byId(`scene-${id}`)]),
-  );
+  // 场景按钮完全由 sceneOrder（配置登记顺序）生成：新增场景只需要加 JSON
+  // 并登记到 sceneSources，不再需要手写 index.html 按钮。
+  const sceneTools = byId('scene-tools') ?? root.querySelector('.scene-tools');
+  const zoneTools = byId('zone-tools') ?? root.querySelector('.zone-tools');
+  const sceneButtons = {};
+  // 兼容仍带静态按钮的旧宿主标记：先清空再按 sceneOrder 生成。
+  sceneTools?.replaceChildren();
+  for (const id of sceneOrder) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = `scene-${id}`;
+    button.textContent = scenes[id].label;
+    button.setAttribute('aria-pressed', 'false');
+    sceneTools?.append(button);
+    sceneButtons[id] = button;
+  }
+  // 区域快捷入口按当前场景的 destinations 动态重建；tour 面板的「下一站」与
+  // 这些按钮共用 goTo（A* 寻路），不新增传送协议。
+  let zoneJumpButtons = [];
   const sceneNotice = byId('scene-notice');
   const mapTitle = byId('map-title');
   const floorBadge = byId('floor-badge');
@@ -148,15 +152,51 @@ export function createSpace(container, options = {}) {
   // 配置里的 space.theme 是默认值，宿主可用 options.theme 局部覆盖；
   // 运行期通过 setTheme(patch) 改 token，不重建场景、不刷新页面。
   const themeStyleSnapshot = captureThemeStyle(root);
-  let currentTheme = resolveTheme(spaceConfig.space.theme, themeOverride ?? {}, 'options.theme');
+  // 运行期 setTheme 的补丁按场景保留：切换场景时以目标场景 JSON 的
+  // space.theme 为底，再叠加宿主此前的局部覆盖，避免一次切换丢掉品牌定制。
+  let runtimeThemePatch = {
+    brand: { ...(themeOverride?.brand ?? {}) },
+    palette: { ...(themeOverride?.palette ?? {}) },
+  };
+  let currentTheme = resolveTheme(
+    sceneThemes.office ?? spaceConfig.space.theme, themeOverride ?? {}, 'options.theme',
+  );
   applyTheme(root, currentTheme);
   applyAccentColor(currentTheme.palette.accent);
+  // 展位聚光灯灯束 / 灯环的强调色材质：切场景或 setTheme 时跟随 accent。
+  const interactAccentMaterials = new Set();
 
-  function commitTheme(patch = {}) {
-    const next = resolveTheme(currentTheme, patch, 'setTheme');
+  function mergeThemePatch(current, patch) {
+    return {
+      brand: { ...current.brand, ...(patch.brand ?? {}) },
+      palette: { ...current.palette, ...(patch.palette ?? {}) },
+    };
+  }
+
+  function applyAccentToSceneMaterials(theme) {
+    for (const material of interactAccentMaterials) material.color.set(theme.palette.accent);
+  }
+
+  // 每个场景 JSON 自带 space.theme；切场景时同步状态栏品牌与 CSS token，
+  // 让「换配置 = 新空间」连品牌名 / 主色一起变化。
+  function applySceneTheme(id) {
+    const next = resolveTheme(
+      sceneThemes[id] ?? spaceConfig.space.theme, runtimeThemePatch, `sceneThemes.${id}`,
+    );
     currentTheme = next;
     applyTheme(root, next);
     applyAccentColor(next.palette.accent);
+    applyAccentToSceneMaterials(next);
+    return next;
+  }
+
+  function commitTheme(patch = {}) {
+    const next = resolveTheme(currentTheme, patch, 'setTheme');
+    runtimeThemePatch = mergeThemePatch(runtimeThemePatch, patch);
+    currentTheme = next;
+    applyTheme(root, next);
+    applyAccentColor(next.palette.accent);
+    applyAccentToSceneMaterials(next);
     return next;
   }
 
@@ -421,6 +461,11 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
   let lighting = addEveningLight(scene, { mobile });
   let sceneDef = null, nav = null;
   let building = null, decor = null, seatingTargets = [], interactables = [], features = noopFeatures;
+  // 配置驱动的展位互动视觉（objectId → setter）。办公室 / 2F 的 lights / screen
+  // 由 interactView.js 的 stateVisuals 处理；新展位场景在这里登记，不写死 id。
+  let interactVisuals = new Map();
+  // 导览站点来自 scene.tour.waypoints，UI 只维护当前索引。
+  let tourStops = [], tourIndex = 0;
   let currentSeatsById = seatsIn(scenes.office.zones);
   let cameraBounds = [];
   let allWalls = [], interactableSet = new Set(), occluders = [];
@@ -558,12 +603,10 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     } else {
       sceneNotice.hidden = true;
     }
-    for (const [button] of zoneJumps) {
-      // 区域快捷入口是办公室的本地寻路，联机时也照常可用；
-      // 只有切到天台后（那里没有这些区域）或切换场景的 loading 期间才禁用，
-      // 避免在旧场景里走两步又被服务端快照重置。
-      if (button) button.disabled = sceneId !== 'office' || sceneSwitching;
-    }
+    // 区域快捷入口按当前场景的 destinations 重建。联机切换 loading 期间禁用，
+    // 避免在旧场景里走两步又被服务端快照重置。
+    for (const button of zoneJumpButtons) button.disabled = sceneSwitching;
+    updateTourControls();
     if (mapTitle) mapTitle.textContent = sceneDef?.mapTitle ?? '楼层小地图';
     if (floorBadge) floorBadge.textContent = sceneDef?.floorLabel ?? '';
     // 有可互动物件的场景才显示互动提示（1F / 2F）；天台不显示。
@@ -663,6 +706,10 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     sceneId = id;
     sceneDef = scenes[id];
     nav = sceneNavigations[id];
+    // 每个场景 JSON 的 space.theme 在切换时生效（品牌名 / logo / accent）。
+    applySceneTheme(id);
+    // 单机角色的外套跟随当前空间主色；联机时保持服务端分配的访客身份色。
+    if (!network?.online) ownColor = currentTheme.palette.accent;
     // 切到目标场景自己的互动状态，而不是沿用办公室的灯 / 投影幕。
     interactState = sceneInteractStates[id]
       ?? (sceneInteractStates[id] = defaultInteractStateFor(id));
@@ -681,19 +728,25 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     pressed.clear();
     if (elevatorHint) elevatorHint.hidden = true;
 
-    if (id === 'office') {
+    // 场景构建完全由配置的 build 决定：新增一个 build:'zones' 的纯 JSON
+    // 场景不需要再往这里加 id 分支。
+    interactVisuals = new Map();
+    // 上一个场景的展位灯材质会随 disposeScene 释放；同时断开展位材质引用表。
+    interactAccentMaterials.clear();
+    const build = sceneDef.build;
+    if (build === 'office') {
       const office = buildOffice(world);
       building = office.building;
       decor = office.decor;
       seatingTargets = office.seatingTargets;
       interactables = office.interactables;
       features = office.features;
-      const zoneLayer = buildZones(world);
+      const zoneLayer = buildZones(world, sceneDef.zones);
       seatingTargets.push(...zoneLayer.seatingTargets);
       // 新增区域的隔断随主建筑一起在远景模式隐藏，家具和地签保留。
       building.add(zoneLayer.building);
       lighting.setCity(building.userData.city);
-    } else if (id === 'office-2f') {
+    } else if (build === 'floor2') {
       const floor2 = buildFloor2(world);
       building = floor2.building;
       decor = floor2.decor;
@@ -701,7 +754,7 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
       interactables = floor2.interactables;
       features = floor2.features;
       lighting.setCity(floor2.city);
-    } else {
+    } else if (build === 'roof') {
       const roof = buildRoof(world);
       building = roof.building;
       decor = roof.decor;
@@ -709,14 +762,28 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
       interactables = roof.interactables;
       features = roof.features;
       lighting.setCity(roof.city);
+    } else if (build === 'zones') {
+      // 纯 zones 场景（展厅）：家具 / 隔断 / 座位全部来自 JSON；互动点按
+      // zones[].interactables 生成可点击代理与聚光灯视觉。
+      const zoneLayer = buildZones(world, sceneDef.zones);
+      building = zoneLayer.building;
+      decor = zoneLayer.furniture;
+      seatingTargets = zoneLayer.seatingTargets;
+      const zoneInteracts = buildZoneInteractables(world, sceneDef);
+      interactables = zoneInteracts.objects;
+      interactVisuals = zoneInteracts.visuals;
+      features = noopFeatures;
+    } else {
+      throw new Error(`场景 ${id} 使用未知 build ${JSON.stringify(build)}`);
     }
 
     // 构建完成后再快照长期资源：zones builder 会在 buildZones 期间把家具材质
     // 与文字贴图登记进 zonesShared，过早快照会漏掉它们，切场景时 disposeScene
     // 就会释放仍在缓存复用的资源。
-    worldShared = id === 'office'
+    worldShared = build === 'office'
       ? officeSceneSharedResources()
-      : id === 'office-2f' ? floor2Shared : roofShared;
+      : build === 'floor2' ? floor2Shared
+        : build === 'roof' ? roofShared : zonesShared;
 
     // 场景重建后无条件恢复本地缓存状态：单机切走再切回时视觉已随场景销毁，
     // 不能靠 toggle 推断旧状态。syncSceneInteractState 只处理状态表里实际
@@ -724,6 +791,9 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     // 联机时这是有意顺序：先用本地缓存立即恢复，随后 multiplayer 的
     // scene-changed -> sync 会用服务端快照覆盖，避免切换窗口内闪回默认状态。
     syncSceneInteractState(interactState, { lighting, features });
+    // 展位聚光灯等配置驱动视觉没有进 interactView 的固定注册表，场景重建后
+    // 在这里按当前状态表无条件对齐（切走再切回不会丢开关状态）。
+    syncInteractVisuals();
     interiorGlowLevel = (interactState.lights ?? true) ? 1 : 0;
 
     // 1F 专用的吊灯/射灯/光晕只属于 1F；2F 与天台用自己的点光源。
@@ -765,6 +835,8 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     marker.visible = false;
     world.add(marker);
 
+    buildZoneTools(sceneDef);
+    updateTour(sceneDef);
     map = createMap(sceneDef, byId('map'));
     resetView();
     updateRoute();
@@ -778,6 +850,162 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
   function emitSceneChange(previousSceneId) {
     if (!previousSceneId || previousSceneId === sceneId) return;
     emit('sceneChange', { sceneId, label: sceneDef?.label ?? sceneId });
+  }
+
+  // ── 配置驱动的展位互动（build: 'zones'） ─────────────────
+  // JSON 只声明 center / kind / label / radius；这里生成可点击代理 + 灯束 / 灯环，
+  // 视觉开关由 interactState 驱动。没有写死任何展位 id，新增展位仍是纯配置。
+  function buildZoneInteractables(sceneRoot, scene) {
+    interactAccentMaterials.clear();
+    const group = new THREE.Group();
+    group.name = 'zone-interactables';
+    sceneRoot.add(group);
+    const objects = [];
+    const visuals = new Map();
+    const beamGeometry = new THREE.CylinderGeometry(.16, 1.0, 2.0, 20, 1, true);
+    const ringGeometry = new THREE.RingGeometry(.34, .88, 36);
+    const coreGeometry = new THREE.CylinderGeometry(.2, .2, .1, 16);
+    const proxyGeometry = new THREE.BoxGeometry(1.4, 1.6, .55);
+    const proxyMaterial = new THREE.MeshBasicMaterial({
+      transparent: true, opacity: 0, depthWrite: false, colorWrite: false,
+    });
+
+    for (const zone of scene.zones ?? []) {
+      for (const spec of zone.interactables ?? []) {
+        if (!spec?.center) continue;
+        const [cx, cz] = spec.center;
+        const root = new THREE.Group();
+        root.position.set(cx, 0, cz);
+        group.add(root);
+
+        const beamMaterial = new THREE.MeshBasicMaterial({
+          color: currentTheme.palette.accent, transparent: true, opacity: .18,
+          blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+          side: THREE.DoubleSide,
+        });
+        const ringMaterial = new THREE.MeshBasicMaterial({
+          color: currentTheme.palette.accent, transparent: true, opacity: .32,
+          blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+          side: THREE.DoubleSide,
+        });
+        const coreMaterial = new THREE.MeshBasicMaterial({
+          color: currentTheme.palette.accent, toneMapped: false,
+        });
+        interactAccentMaterials.add(beamMaterial);
+        interactAccentMaterials.add(ringMaterial);
+        interactAccentMaterials.add(coreMaterial);
+
+        // 不可见的点击代理：覆盖展位台面前方。opacity 0 但保留几何，raycast
+        // 与其它家具一样命中；玩家用鼠标看到的仍是灯束 / 灯环。
+        const proxy = new THREE.Mesh(proxyGeometry, proxyMaterial);
+        proxy.position.set(0, 1.1, 0);
+        proxy.userData.interact = spec.id;
+        root.add(proxy);
+
+        const beam = new THREE.Mesh(beamGeometry, beamMaterial);
+        beam.position.set(0, 2.2, 0);
+        beam.userData.interact = spec.id;
+        root.add(beam);
+
+        const ring = new THREE.Mesh(ringGeometry, ringMaterial);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = .03;
+        ring.userData.interact = spec.id;
+        root.add(ring);
+
+        const core = new THREE.Mesh(coreGeometry, coreMaterial);
+        core.position.set(0, 3.02, 0);
+        core.userData.interact = spec.id;
+        root.add(core);
+
+        const set = on => {
+          beam.visible = on;
+          core.visible = on;
+          // 灯灭时保留一圈很淡的地面提示，仍能看出这里可以互动。
+          ring.visible = true;
+          ringMaterial.opacity = on ? .32 : .07;
+        };
+        const initial = spec.kind === 'state' ? spec.initial === true : true;
+        set(initial);
+        visuals.set(spec.id, { set });
+        objects.push(root);
+      }
+    }
+    return { objects, visuals };
+  }
+
+  // 场景重建 / 状态表变化后，把配置驱动的展位视觉对齐到权威状态。
+  function syncInteractVisuals() {
+    for (const [objectId, visual] of interactVisuals) {
+      const value = interactState[objectId];
+      if (typeof value === 'boolean') visual.set(value);
+    }
+  }
+
+  // 区域快捷入口：当前场景 destinations 的前三个非入口站点，复用 A* goTo。
+  function buildZoneTools(scene) {
+    zoneJumpButtons = [];
+    if (!zoneTools) return;
+    zoneTools.replaceChildren();
+    const spawn = scene?.spawn ?? [0, 0];
+    const entries = Object.entries(scene?.destinations ?? {})
+      .filter(([id]) => id !== 'entry')
+      // 最近的目的地优先，保持原有「去接待区 / 去茶水间」的快捷入口习惯。
+      .sort(([, one], [, two]) => Math.hypot(one.point[0] - spawn[0], one.point[1] - spawn[1])
+        - Math.hypot(two.point[0] - spawn[0], two.point[1] - spawn[1]))
+      .slice(0, 3);
+    for (const [id, destination] of entries) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.destination = id;
+      button.textContent = `去${String(destination.label).split(' · ')[0]}`;
+      // 按钮随场景重建被丢弃；直接挂原生监听，节点回收时监听一起回收。
+      button.addEventListener('click', () => {
+        if (goTo(destination.point)) setTourStopByDestination(id);
+      });
+      zoneTools.append(button);
+      zoneJumpButtons.push(button);
+    }
+  }
+
+  // 导览 UI：站点列表来自 scene.tour.waypoints，按钮只推进索引并复用 goTo。
+  function updateTour(scene) {
+    tourStops = tourWaypointsOf(scene);
+    const spawn = scene?.spawn;
+    const entryIndex = tourStops.findIndex(stop => spawn
+      && stop.point[0] === spawn[0] && stop.point[1] === spawn[1]);
+    tourIndex = entryIndex >= 0 ? entryIndex : 0;
+    updateTourControls();
+  }
+
+  function updateTourControls() {
+    if (!tourPanel) return;
+    if (!tourStops.length) {
+      tourPanel.hidden = true;
+      return;
+    }
+    tourPanel.hidden = false;
+    const stop = tourStops[tourIndex];
+    tourLabel.textContent = `导览 ${tourIndex + 1}/${tourStops.length} · ${stop.label}`;
+    tourPrev.disabled = sceneSwitching || tourStops.length < 2;
+    tourNext.disabled = sceneSwitching;
+  }
+
+  function setTourStopByDestination(destinationId) {
+    const index = tourStops.findIndex(stop => stop.id === destinationId);
+    if (index >= 0) tourIndex = index;
+    updateTourControls();
+  }
+
+  function moveTour(delta) {
+    if (!tourStops.length) return;
+    const previous = tourIndex;
+    tourIndex = (tourIndex + delta + tourStops.length) % tourStops.length;
+    if (!goTo(tourStops[tourIndex].point)) {
+      tourIndex = previous;
+      notify('该导览点暂不可达');
+    }
+    updateTourControls();
   }
 
   // Time-of-day panel: slider, quick presets and a slow auto cycle.
@@ -848,6 +1076,27 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
   });
   timePanel.append(timeHead, timeSlider, presets);
   viewport.append(timePanel);
+
+  // 导览条：固定在左下时间面板上方（移动端同样不遮挡地图与操作区）。
+  const tourPanel = document.createElement('div');
+  tourPanel.className = 'tour-panel';
+  tourPanel.setAttribute('aria-label', '展厅导览');
+  tourPanel.hidden = true;
+  const tourLabel = document.createElement('span');
+  tourLabel.className = 'tour-label';
+  const tourPrev = document.createElement('button');
+  tourPrev.type = 'button';
+  tourPrev.id = 'tour-prev';
+  tourPrev.textContent = '上一站';
+  const tourNext = document.createElement('button');
+  tourNext.type = 'button';
+  tourNext.id = 'tour-next';
+  tourNext.textContent = '下一站';
+  tourPanel.append(tourLabel, tourPrev, tourNext);
+  viewport.append(tourPanel);
+  listen(tourPrev, 'click', () => moveTour(-1));
+  listen(tourNext, 'click', () => moveTour(1));
+
   setTime(18);
   loadScene('office');
 
@@ -865,7 +1114,12 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     const merged = mergeInteractState(previous, state, scene);
     sceneInteractStates[scene] = merged;
     if (scene !== sceneId) return;
+    const before = interactState;
     interactState = applyInteractView(interactState, merged, { lighting, features });
+    // 配置驱动的展位灯不在 interactView 的固定注册表里，按实际变化的键更新。
+    for (const [objectId, value] of Object.entries(interactState)) {
+      if (value !== before[objectId]) interactVisuals.get(objectId)?.set(value);
+    }
     sceneInteractStates[sceneId] = interactState;
   }
 
@@ -977,7 +1231,11 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
       });
       return;
     }
-    if (message.state) applyInteractState(message.state, messageScene);
+    if (message.state) {
+      applyInteractState(message.state, messageScene);
+      // 其他人的 state 变更也刷新一句提示，避免状态栏停留在自己上一次操作。
+      notify(interactNotice(message.objectId));
+    }
     emit('interact', {
       sceneId: messageScene,
       objectId: message.objectId,
@@ -1419,11 +1677,6 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     resetView();
   });
   listen(reset, 'click', resetView);
-  for (const [button, destination] of zoneJumps) {
-    if (button) listen(button, 'click', () => {
-      if (sceneId === 'office') goTo(destination.point);
-    });
-  }
   for (const id of sceneOrder) {
     if (sceneButtons[id]) listen(sceneButtons[id], 'click', () => requestSceneSwitch(id));
   }
@@ -1873,6 +2126,10 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     renderer.domElement.remove();
     vignette.remove();
     timePanel.remove();
+    tourPanel.remove();
+    interactVisuals = new Map();
+    interactAccentMaterials.clear();
+    tourStops = [];
     interactionHint.remove();
     // 只移除 SDK 自己插入的覆盖层；宿主在容器里提供的静态标记保持原样。
     removeInsertedMarkup();

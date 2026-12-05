@@ -17,7 +17,7 @@ const floor2 = scenes['office-2f'];
 const nav = sceneNavigations['office-2f'];
 
 test('C4 registers a second office floor with its own labels and elevator target', () => {
-  assert.deepEqual(sceneOrder, ['office', 'office-2f', 'rooftop']);
+  assert.deepEqual(sceneOrder, ['office', 'office-2f', 'rooftop', 'showroom']);
   assert.equal(isSceneId('office-2f'), true);
   assert.equal(floor2.id, 'office-2f');
   assert.equal(floor2.label, '办公室 2F');

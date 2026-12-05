@@ -8,7 +8,7 @@
 
 - `src/layout.js` 新增 `floorTwoZones`（主区域 + 会议室 / 休息区 / 茶水间三个
   interior 子区域）、`floorTwoDestinations`、`floorTwoLayout` 与 `elevators`。
-- `sceneOrder = ['office', 'office-2f', 'rooftop']`；`scenes['office-2f']` 带自己的
+- `sceneOrder = ['office', 'office-2f', 'rooftop', 'showroom']`；`scenes['office-2f']` 带自己的
   `floorLabel: '2F'`、`mapTitle`、小地图包围盒、出生点 `[4.8, 3.2]` 与 `spawnYaw`。
 - 寻路 / 座位 / 出生 / 小地图 / 服务端校验全部由既有数据驱动自动生成：
   `navigation.js` 按 `sceneOrder` 构建 `sceneNavigations['office-2f']`；
