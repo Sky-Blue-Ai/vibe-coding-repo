@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
   destinations, elevators, isSceneId, sceneOrder, scenes, seatApproaches, seatsIn,
-  zoneLabelAtFor,
+  spaceConfig, zoneLabelAtFor,
 } from '../layout.js';
 import { sceneNavigations } from '../navigation.js';
 import { buildAvatar, buildOffice, officeShared, poseAvatar } from '../office.js';
@@ -23,6 +23,9 @@ import {
 import { periodName } from '../props.js';
 import { addEveningLight } from '../finishes.js';
 import { nameChangeCheck, teleportCheck } from '../roomRules.js';
+import {
+  applyAccentColor, applyTheme, captureThemeStyle, cloneTheme, resolveTheme, restoreThemeStyle,
+} from '../builders/theme.js';
 import '../style.css';
 
 // 空容器时由 SDK 生成的覆盖层。id / class 与 index.html 的静态标记保持一致，
@@ -30,6 +33,11 @@ import '../style.css';
 const UI_TEMPLATE = `
   <div id="scene"></div>
   <div class="scene-status">
+    <div class="brand-badge">
+      <img id="brand-logo" class="brand-logo" alt="" hidden>
+      <span id="brand-logo-text" class="brand-logo-text">VIBE</span>
+      <span id="brand-name" class="brand-name">Vibe Coding</span>
+    </div>
     <div class="location" role="status"><span class="location-dot"></span><span id="location">走廊入口</span></div>
     <div id="room-status" class="room-status" role="status">连接多人房间…</div>
   </div>
@@ -83,7 +91,9 @@ export function createSpace(container, options = {}) {
   if (!container || container.nodeType !== 1) {
     throw new TypeError('createSpace(container, options): container 必须是 DOM 元素');
   }
-  const { name: initialName = '访客', debug = import.meta.env.DEV } = options;
+  const {
+    name: initialName = '访客', debug = import.meta.env.DEV, theme: themeOverride = null,
+  } = options;
   // 宿主可运行时 setName；角色名字牌 / getState / 状态栏都读取这一份。
   let name = initialName;
   const root = container;
@@ -132,6 +142,26 @@ export function createSpace(container, options = {}) {
   const elevatorHint = byId('elevator-hint');
   const sceneStatusRoot = root.querySelector('.scene-status');
   const errorElement = byId('error');
+
+  // ── 主题 token ──────────────────────────────────────────
+  // 配置里的 space.theme 是默认值，宿主可用 options.theme 局部覆盖；
+  // 运行期通过 setTheme(patch) 改 token，不重建场景、不刷新页面。
+  const themeStyleSnapshot = captureThemeStyle(root);
+  let currentTheme = resolveTheme(spaceConfig.space.theme, themeOverride ?? {}, 'options.theme');
+  applyTheme(root, currentTheme);
+  applyAccentColor(currentTheme.palette.accent);
+
+  function commitTheme(patch = {}) {
+    const next = resolveTheme(currentTheme, patch, 'setTheme');
+    currentTheme = next;
+    applyTheme(root, next);
+    applyAccentColor(next.palette.accent);
+    return next;
+  }
+
+  function getTheme() {
+    return cloneTheme(currentTheme);
+  }
 
   // ── 生命周期与事件 ──────────────────────────────────────
   let destroyed = false;
@@ -297,6 +327,13 @@ export function createSpace(container, options = {}) {
       setName: () => Promise.reject(commandError('webgl-unavailable', '3D 视图不可用')),
       switchScene: () => Promise.reject(commandError('webgl-unavailable', '3D 视图不可用')),
       teleport: () => Promise.reject(commandError('webgl-unavailable', '3D 视图不可用')),
+      // WebGL 不可用时 UI 主题仍可切换（3D 材质不存在，不影响返回形状）。
+      setTheme(patch = {}) {
+        if (destroyed) throw new Error('destroy 后不能 setTheme');
+        commitTheme(patch);
+        return getTheme();
+      },
+      getTheme,
     };
   }
 
@@ -371,7 +408,8 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
   const noopFeatures = { update() {}, setLights() {}, setLowered() {} };
   const colors = ['#138d77', '#bc6a43', '#545ea7', '#97618e', '#376c98', '#a1702d'];
   const visitorColor = number => colors[(number - 1) % colors.length];
-  let ownColor = colors[0];
+  // 单机时角色外套使用品牌 accent；联机 join 后换成访客身份色（光环仍用 accent）。
+  let ownColor = currentTheme.palette.accent;
   let sceneId = 'office';
   // 常驻的 scene + 天空/灯光装置只创建一次；切换场景只重建 world 里的内容，
   // 避免每次切换都重新生成天空、环境贴图与阴影贴图。
@@ -635,7 +673,16 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
       world.clear();
       peers.clear();
     }
-    worldShared = id === 'office' ? officeShared : id === 'office-2f' ? floor2Shared : roofShared;
+    // 家具注册表会按 item.color 在构建期新建材质；officeShared 是模块加载
+    // 时的快照，这里在切场景时再并上 zonesShared（与家具共用同一个 Set），
+    // 避免 disposeScene 把仍被缓存复用的材质释放掉。
+    worldShared = id === 'office'
+      ? {
+          materials: new Set([...officeShared.materials, ...zonesShared.materials]),
+          geometries: new Set([...officeShared.geometries, ...zonesShared.geometries]),
+          textures: officeShared.textures,
+        }
+      : id === 'office-2f' ? floor2Shared : roofShared;
 
     route = [];
     pendingSeat = seated = awaitingSeat = null;
@@ -699,21 +746,23 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
       return { inward, limit: inward.x * x + inward.y * z + .19 };
     });
 
-    avatar = buildAvatar(world, { color: ownColor, label: name });
+    avatar = buildAvatar(world, {
+      color: ownColor, accent: currentTheme.palette.accent, label: name,
+    });
     position.set(sceneDef.spawn[0], 0, sceneDef.spawn[1]);
     avatar.root.position.copy(position);
     yaw = sceneDef.spawnYaw;
     avatar.body.rotation.y = yaw;
 
-    trail = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: '#43d4ad', dashSize: .18, gapSize: .15 }));
+    trail = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: currentTheme.palette.accent, dashSize: .18, gapSize: .15 }));
     trail.visible = false;
     trail.frustumCulled = false;
     world.add(trail);
     marker = new THREE.Group();
     destinationRing = new THREE.Mesh(new THREE.RingGeometry(.35, .44, 40),
-      new THREE.MeshBasicMaterial({ color: '#43d4ad', side: THREE.DoubleSide }));
+      new THREE.MeshBasicMaterial({ color: currentTheme.palette.accent, side: THREE.DoubleSide }));
     const markerCenter = new THREE.Mesh(new THREE.CircleGeometry(.10, 20),
-      new THREE.MeshBasicMaterial({ color: '#43d4ad', side: THREE.DoubleSide }));
+      new THREE.MeshBasicMaterial({ color: currentTheme.palette.accent, side: THREE.DoubleSide }));
     marker.add(destinationRing, markerCenter);
     marker.rotation.x = -Math.PI / 2;
     marker.visible = false;
@@ -986,7 +1035,7 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
       pendingSeat = seated = awaitingSeat = null;
       marker.visible = false;
       ownColor = visitorColor(player.number);
-      avatar.setColor(ownColor);
+      avatar.setColor(ownColor, currentTheme.palette.accent);
       position.set(player.x, 0, player.z);
       avatar.body.rotation.y = player.heading;
       if (following) updateFollowCamera();
@@ -1015,7 +1064,7 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
         let peer = peers.get(id);
         if (!peer) {
           const color = visitorColor(player.number);
-          const character = buildAvatar(world, { color, label: player.name });
+          const character = buildAvatar(world, { color, accent: currentTheme.palette.accent, label: player.name });
           // 跨场景切换后坐标不连续：新 peer 直接吸附到服务端位置，不做阻尼。
           character.root.position.set(player.x, 0, player.z);
           character.body.rotation.y = player.heading;
@@ -1481,6 +1530,9 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
       setTime,
       // DEV-only：绕过鼠标射线直接触发互动，供双客户端脚本验证同步。
       interact: id => { activate(id); return interactStateForDebug(sceneId); },
+      // DEV-only：主题切换与当前 token，供无头脚本验证运行期更新。
+      theme: () => getTheme(),
+      setTheme: patch => setTheme(patch),
       // DEV-only：直接走点击寻路的同一入口，供脚本验证切换窗口内的输入门控。
       goTo: (x, z) => goTo([x, z]),
       // DEV-only：电梯交互的真实入口（含 2m 距离检查与联机 switch-scene）。
@@ -1741,6 +1793,28 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     };
   }
 
+  // 运行期切换主题：CSS 变量 / 品牌文字即时更新，3D 侧同步改 LED、展位
+  // 高亮、角色光环与寻路指示色。不重建场景，下一帧即可看到变化。
+  function setTheme(patch = {}) {
+    if (destroyed) throw new Error('destroy 后不能 setTheme');
+    const next = commitTheme(patch);
+    if (avatar) {
+      // 单机角色跟着品牌色走；联机时保留访客身份色，只换光环。
+      if (!network?.online) ownColor = next.palette.accent;
+      avatar.setColor(ownColor, next.palette.accent);
+    }
+    for (const { character, color } of peers.values()) {
+      character.setColor(color, next.palette.accent);
+    }
+    if (trail?.material?.color) trail.material.color.set(next.palette.accent);
+    if (marker) {
+      marker.traverse(object => {
+        if (object.isMesh && object.material?.color) object.material.color.set(next.palette.accent);
+      });
+    }
+    return getTheme();
+  }
+
   function destroy() {
     if (destroyed) return false;
     // 先置位：正在排队的网络回调 / 微任务 / 定时器都不再派发事件。
@@ -1805,6 +1879,8 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     interactionHint.remove();
     // 只移除 SDK 自己插入的覆盖层；宿主在容器里提供的静态标记保持原样。
     removeInsertedMarkup();
+    // 恢复创建前的内联主题变量，避免嵌入式实例污染宿主页面。
+    restoreThemeStyle(themeStyleSnapshot);
     handlers.clear();
     if (debugHooks && window.__f11Debug === debugHooks) delete window.__f11Debug;
     debugHooks = null;
@@ -1818,7 +1894,7 @@ const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWid
     emit('ready', getState());
   });
 
-  return { on, off, destroy, getState, setName, switchScene, teleport };
+  return { on, off, destroy, getState, setName, switchScene, teleport, setTheme, getTheme };
 }
 
 function createMap(sceneDef, mapCanvas) {

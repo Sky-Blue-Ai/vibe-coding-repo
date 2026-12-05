@@ -1,14 +1,19 @@
 :root {
+  /* 主题 token 的默认值；createSpace 会用 space.theme / setTheme() 覆盖它们。 */
+  --f11-accent: #168673;
+  --f11-background: #eef3ed;
+  --f11-surface: #fafbf3;
+  --f11-text: #24302f;
   font-family: "Instrument Sans", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   font-synthesis: none;
-  color: #172d28;
+  color: var(--f11-text, #172d28);
   background: #e5ebe4;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; }
 button { font: inherit; cursor: pointer; color: inherit; }
-button:focus-visible, input:focus-visible { outline: 2px solid #147e69; outline-offset: 3px; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--f11-accent, #147e69); outline-offset: 3px; }
 
 .entry {
   display: grid;
@@ -60,7 +65,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid #147e69; outline-
   height: 100dvh;
   isolation: isolate;
   overflow: hidden;
-  background: radial-gradient(ellipse at center, #f2f6ee 0%, #e5eee4 45%, #ceddd2 100%);
+  color: var(--f11-text, #172d28);
+  background: radial-gradient(ellipse at center, #f2f6ee 0%, var(--f11-background, #e5eee4) 45%, #ceddd2 100%);
 }
 #scene { position: absolute; inset: 0; }
 #scene > canvas { display: block; cursor: grab; touch-action: none; }
@@ -68,7 +74,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #147e69; outline-
 #scene > canvas.can-sit, #scene > canvas.can-elevator { cursor: pointer; }
 
 .scene-status, .camera-tools button, .zone-tools button, .scene-tools button, .map-card {
-  background: #fafbf3;
+  background: var(--f11-surface, #fafbf3);
   border: 1px solid #cbd9cc;
   border-radius: 10px;
   box-shadow: 0 5px 18px #243c2310;
@@ -83,15 +89,33 @@ button:focus-visible, input:focus-visible { outline: 2px solid #147e69; outline-
   padding: 8px 12px;
   pointer-events: none;
 }
+.brand-badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 10px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.brand-logo { width: 18px; height: 18px; border-radius: 4px; object-fit: contain; }
+.brand-logo-text {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--f11-accent, #168673);
+  color: #fff;
+  font-weight: 700;
+}
+.brand-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .72; }
 .location { display: flex; align-items: center; gap: 7px; font-size: 13px; }
-.location-dot { flex: 0 0 7px; height: 7px; border-radius: 50%; background: #168673; }
+.location-dot { flex: 0 0 7px; height: 7px; border-radius: 50%; background: var(--f11-accent, #168673); }
 .room-status { color: #226957; font-size: 11px; }
 .camera-tools { position: absolute; top: 20px; right: 20px; display: flex; gap: 6px; }
 .zone-tools { position: absolute; top: 64px; right: 20px; display: flex; gap: 6px; }
 .scene-tools { position: absolute; top: 108px; right: 20px; display: flex; gap: 6px; }
 .camera-tools button, .zone-tools button, .scene-tools button { padding: 9px 12px; font-size: 12px; }
 .camera-tools button:hover, .zone-tools button:hover, .scene-tools button:hover { background: #e8f0e5; }
-.scene-tools button.is-on { background: #168673; border-color: #168673; color: #fff; }
+.scene-tools button.is-on { background: var(--f11-accent, #168673); border-color: var(--f11-accent, #168673); color: #fff; }
 .scene-tools button:disabled, .zone-tools button:disabled {
   cursor: not-allowed;
   opacity: .5;
@@ -109,7 +133,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #147e69; outline-
   width: .66em;
   height: .66em;
   margin-left: .35em;
-  border: 2px solid #168673;
+  border: 2px solid var(--f11-accent, #168673);
   border-right-color: transparent;
   border-radius: 50%;
   animation: scene-loading .8s linear infinite;
@@ -151,8 +175,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid #147e69; outline-
 .time-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .time-label { font-weight: 600; }
 .time-auto { padding: 2px 8px; border: 1px solid #cbd9cc; border-radius: 5px; background: #fff; font-size: 10px; }
-.time-auto.is-on { background: #168673; color: #fff; }
-.time-slider { width: 208px; margin: 0; accent-color: #168673; }
+.time-auto.is-on { background: var(--f11-accent, #168673); color: #fff; }
+.time-slider { width: 208px; margin: 0; accent-color: var(--f11-accent, #168673); }
 .time-presets { display: flex; gap: 4px; }
 .time-presets button { flex: 1; padding: 3px 0; border: 1px solid #d3ddcf; border-radius: 5px; background: #fff; font-size: 10px; }
 .map-card { position: absolute; right: 20px; bottom: 20px; width: 181px; padding: 10px; pointer-events: none; }
@@ -162,7 +186,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #147e69; outline-
   min-width: 26px;
   padding: 1px 6px;
   border-radius: 5px;
-  background: #168673;
+  background: var(--f11-accent, #168673);
   color: #fff;
   font-size: 10px;
   font-weight: 650;

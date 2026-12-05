@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { zones } from './layout.js';
+import { buildZoneFurniture, furnitureShared } from './builders/furniture.js';
 import { mergeStaticMeshes } from './merge.js';
 
 // 新增区域的程序化几何体。数据全部来自 layout.js 的 zones，
@@ -10,13 +11,10 @@ const surfaces = {
   frame: material('#303d40', { metalness: .6, roughness: .38 }),
   trim: material('#9a8064', { metalness: .55, roughness: .4 }),
   wood: material('#d7b49e', { roughness: .55 }),
-  counter: material('#c8a887', { roughness: .6 }),
-  counterTop: material('#ebe4d6', { roughness: .42 }),
   fabric: material('#93a8a2', { roughness: .92 }),
   fabricDark: material('#6f8580', { roughness: .92 }),
   chrome: material('#9eaaaa', { metalness: .8, roughness: .27 }),
   cushion: material('#b7a289', { roughness: .9 }),
-  fridge: material('#e4e7e3', { metalness: .28, roughness: .34 }),
 };
 
 const boxGeometry = new THREE.BoxGeometry();
@@ -29,13 +27,20 @@ const stoolBaseGeometry = new THREE.CylinderGeometry(.19, .21, .04, 16);
 const footrestGeometry = new THREE.TorusGeometry(.16, .014, 6, 18);
 
 // 新增区域的长期资源：模块级材质/几何体与地签纹理在场景切换时复用。
+// 家具注册表（builders/furniture.js）与座位共享同一份集合；textures 直接
+// 引用 furnitureShared.textures，这样构建期才生成的文字贴图也会被保护。
+// 直接扩充家具注册表的 Set（而不是复制），这样构建期才按 item.color 新建
+// 的材质也会被 disposeScene 视为长期资源。座位 / 隔断的材质与几何同样加入。
+for (const surface of Object.values(surfaces)) furnitureShared.materials.add(surface);
+for (const geometry of [
+  boxGeometry, roundedGeometry, postGeometry, baseGeometry,
+  stoolSeatGeometry, stoolPostGeometry, stoolBaseGeometry, footrestGeometry,
+]) furnitureShared.geometries.add(geometry);
+
 export const zonesShared = {
-  materials: new Set(Object.values(surfaces)),
-  geometries: new Set([
-    boxGeometry, roundedGeometry, postGeometry, baseGeometry,
-    stoolSeatGeometry, stoolPostGeometry, stoolBaseGeometry, footrestGeometry,
-  ]),
-  textures: new Set(),
+  materials: furnitureShared.materials,
+  geometries: furnitureShared.geometries,
+  textures: furnitureShared.textures,
 };
 
 const labelTextures = new Map();
@@ -103,13 +108,6 @@ function partition(parent, [[ax, az], [bx, bz]]) {
   box(wall, surfaces.trim, 0, .95, 0, length + .06, .07, .2, true);
 }
 
-function counter(parent, { x, z, width, depth, height = 1 }) {
-  box(parent, surfaces.counter, x, height * .44, z, width, height * .88, depth, true);
-  box(parent, surfaces.counterTop, x, height * .88 + .04, z, width + .08, .07, depth + .08, true);
-  box(parent, surfaces.frame, x, .055, z, width - .12, .11, depth - .1);
-  box(parent, surfaces.trim, x, height * .58, z + depth / 2 + .006, width - .24, .035, .014);
-}
-
 // 面朝 +z 的办公椅；座位组会按 facing 整体旋转。
 function deskChair(group) {
   solid(group, baseGeometry, surfaces.chrome, 0, .055, 0);
@@ -130,12 +128,6 @@ function armchair(group) {
     box(group, surfaces.chrome, side * .26, .19, .22, .05, .3, .05, true);
     box(group, surfaces.chrome, side * .26, .19, -.2, .05, .3, .05, true);
   }
-}
-
-function fridge(parent, { x, z, width, depth, height = 1.78 }) {
-  box(parent, surfaces.fridge, x, height / 2, z, width, height, depth, true);
-  box(parent, surfaces.frame, x, height * .58, z + depth / 2 + .005, width - .05, .012, .012);
-  box(parent, surfaces.chrome, x - width / 2 + .1, height * .66, z + depth / 2 + .03, .03, .44, .03, true);
 }
 
 // 面朝 +z 的高脚凳。
@@ -170,7 +162,9 @@ function buildSeat(scene, seat) {
   return group;
 }
 
-export function buildZones(scene) {
+// zoneList 默认取办公室场景的 zones；测试 / 新空间可传入自己的一份配置，
+// 构建路径完全由 JSON 驱动，不需要在这里登记新的区域。
+export function buildZones(scene, zoneList = zones) {
   const building = new THREE.Group();
   building.name = 'zone-partitions';
   scene.add(building);
@@ -181,17 +175,15 @@ export function buildZones(scene) {
   scene.add(furniture);
   const seatingTargets = [];
 
-  for (const zone of zones) {
+  for (const zone of zoneList) {
     if (zone.build !== 'zones') continue;
     floorPatch(scene, zone.floor, material(zone.map.fill, { roughness: .9 }), .01);
     for (const area of zone.areas ?? []) {
       floorPatch(scene, area.polygon, material(area.fill, { roughness: .95 }), .014);
     }
     for (const wall of zone.walls ?? []) partition(building, wall);
-    for (const item of zone.furniture ?? []) {
-      if (item.kind === 'counter') counter(furniture, item);
-      else if (item.kind === 'fridge') fridge(furniture, item);
-    }
+    // 家具整体交给注册表；未知 kind 在这里抛错并带 zone id / 索引。
+    buildZoneFurniture(furniture, zone);
     for (const seat of zone.seats ?? []) seatingTargets.push(buildSeat(scene, seat));
     for (const label of zone.labels ?? []) floorLabel(scene, label);
   }
